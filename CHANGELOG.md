@@ -71,6 +71,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
   allowed values and method names. A method that sends two requests gets a row per request,
   and when all methods are in one domain the domain is named once, so the rows fit the pane.
 
+### Fixed
+
+- **`ResourceSharing.create_lending_request`** (#242, #243): `mms_id` and `requested_media` are
+  sent as plain strings, as the lending-request schema defines them (they were wrapped in
+  `{"value": ...}`). `title` is optional when `mms_id` is given; without `mms_id`, `title` and
+  `citation_type` are still required before any request is sent. Callers that pass `title`
+  (including `create_lending_request_from_citation`) send exactly the same body as before.
+
 ## [0.7.0] — 2026-11-11
 
 ### Added

@@ -168,7 +168,7 @@ class ResourceSharing:
         external_id: str,
         owner: str,
         format_type: str,
-        title: str,
+        title: Optional[str] = None,
         citation_type: Optional[str] = None,
         mms_id: Optional[str] = None,
         **optional_fields
@@ -187,7 +187,8 @@ class ResourceSharing:
             external_id: External identifier for the request
             owner: Resource sharing library code (e.g., 'MAIN')
             format_type: Request format - 'PHYSICAL' or 'DIGITAL'
-            title: Resource title (required unless mms_id is provided)
+            title: Resource title (required unless mms_id is provided;
+                may be omitted when mms_id is given)
 
         Optional Parameters:
             citation_type: Resource type (e.g., 'BOOK', 'JOURNAL') - required if no mms_id
@@ -207,7 +208,7 @@ class ResourceSharing:
                 - call_number: str
                 - oclc_number: str
                 - status: Dict[str, str] (e.g., {'value': 'REQUEST_CREATED_LEN'})
-                - requested_media: Dict[str, str]
+                - requested_media: str (plain string, e.g. 'PRINTED')
                 - preferred_send_method: Dict[str, str]
                 - pickup_location: Dict[str, str]
                 - last_interest_date: str (ISO format date)
@@ -221,7 +222,7 @@ class ResourceSharing:
             external_id: External identifier for this request
             owner: Resource sharing library code
             format_type: Request format (PHYSICAL/DIGITAL)
-            title: Resource title
+            title: Resource title; optional when mms_id is given
             citation_type: Resource type (BOOK/JOURNAL/etc.), required if no mms_id
             mms_id: Alma MMS ID if resource is in catalog
             **optional_fields: Additional optional fields
@@ -281,22 +282,30 @@ class ResourceSharing:
             "owner": owner,  # Plain string! (API rejects wrapped format)
             "partner": {"value": partner_code},
             "format": {"value": format_type},
-            "title": title
         }
+
+        # title is required only when no mms_id is given (#243; the validator
+        # enforces that). Sent whenever the caller passes it, empty included,
+        # so callers that always pass a title send exactly what they did before.
+        if title is not None:
+            request_data["title"] = title
 
         # Add citation_type if provided
         if citation_type:
             request_data["citation_type"] = {"value": citation_type}
 
-        # Add mms_id if provided
+        # Add mms_id if provided. Plain string: the schema types it as
+        # string and Alma returns it plain (#242).
         if mms_id:
-            request_data["mms_id"] = {"value": mms_id}
+            request_data["mms_id"] = mms_id
 
         # Add optional fields
         for field_name, field_value in optional_fields.items():
             # Handle fields that should be wrapped in dict with 'value' key
             code_table_fields = [
-                'status', 'requested_media', 'preferred_send_method',
+                # requested_media is NOT here: the schema types it as a plain
+                # string (#242).
+                'status', 'preferred_send_method',
                 'pickup_location', 'level_of_service', 'copyright_status',
                 'requested_language', 'reading_room'
             ]

@@ -50,6 +50,37 @@ Deployment and operations notes for the production host (where consumers run, th
 report-file exception to the personal-data mask) are kept in the owner's private
 documentation; the user-level instructions say where.
 
+## Lanes (the owner's agent board)
+
+Work can start from the owner's agent board, one agent per card and one issue per card. A card's
+**lane** is the part of the repo its agent may change; two cards never run in clashing lanes.
+- `src/`: the library (`src/`) and its tests (`tests/`), plus the card's own entry in
+  `CHANGELOG.md` (every code PR adds one). `docs/`: `docs/` and the nav in `mkdocs.yml`.
+  `scripts/`: `scripts/` and the tests that cover a script (e.g. `tests/unit/test_fetch_domain_codes.py`).
+  `*`: the whole repo (`.github/`, `config/`, `pyproject.toml`, `poetry.lock`, `Makefile`,
+  `README.md`, `CLAUDE.md`, other root files); it clashes with every lane. `.github/**` still
+  needs the owner (R7).
+- Every issue names its lane on the line with its risk: `**Risk: low** (…). **Lane:** src/.
+  Who: agent.` Pick the narrowest lane that holds every file the issue changes (not files it only
+  reads). A change that touches two lanes is `*`; split work to fit a lane where that is natural.
+  A new public symbol usually also touches `docs/API_CONTRACT.md` or `README.md`, so it is `*`.
+- On a card, change only files in its lane. If the work needs a file outside it, stop and ask the
+  owner in one or two sentences; don't widen the lane yourself.
+
+## Auto-build (the owner's agent board)
+
+An issue can start on the board without the owner picking it; merging always stays with the owner.
+A merge to `main` releases nothing (a release needs a `v*` tag, and consumers move only when the
+owner bumps them).
+- Add `auto-build: safe` only when all hold: risk low; one lane named, not `*`; no decision or task
+  for the owner; no Alma call, not even Sandbox (so no coverage issue that asks for a SANDBOX
+  integration test); no release, tag or version bump; no change to an existing public name,
+  signature or documented behaviour (adding a method is fine); doable in any order: no open
+  "Blocked by" or hard prerequisite, and no open issue waits on it. When in doubt, leave it off.
+- Never add `auto-build: approved`: only the owner sets it, on the board.
+- An issue that changes after it was marked (a new question, a wider lane, a higher risk) loses
+  `auto-build: safe`: remove it and say why in a comment.
+
 ## Backlog
 
 - Architecture: `is:open is:issue label:enhancement -label:api-coverage`

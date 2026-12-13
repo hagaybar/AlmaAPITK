@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Changed
 
+- **`Users.list_user_attachments` docstring flags its undocumented endpoint** (#175): the
+  collection `GET /almaws/v1/users/{user_id}/attachments` is not in the public swagger (only
+  `POST` is); it was verified live in SANDBOX. Documentation only, no behaviour change.
+
 - **`Users.extract_user_emails` returns Alma's email entries** (#244): each item is Alma's own
   entry, unchanged (`email_address`, `preferred`, `email_type` as Alma's list of `{value, desc}`,
   `segment_type`, `description`, ...), plus `address` (the stripped `email_address`). The `type`

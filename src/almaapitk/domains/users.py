@@ -634,6 +634,16 @@ class Users:
         ``attachment`` defensively in case the endpoint reverts to the
         legacy shape on a future Alma release.
 
+        Note:
+            **Undocumented endpoint.** The public Alma swagger
+            (``docs/alma-swagger/users.json``) documents only ``POST`` on
+            ``/almaws/v1/users/{user_id}/attachments`` and ``GET`` on the
+            single-attachment path; ``GET`` on the collection is absent.
+            This method relies on it because live SANDBOX probing
+            (2026-05-08, issue #39) showed it works. Ex Libris could change
+            or withdraw it without swagger notice; if it starts failing,
+            check it against the live API first (tracked in issue #175).
+
         Args:
             user_id: User identifier (primary ID, barcode, etc.). Must
                 be a non-empty string.

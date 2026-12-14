@@ -344,6 +344,61 @@ class AlmaInvalidPolModeError(AlmaAPIError):
     pass
 
 
+# -----------------------------------------------------------------------------
+# Resource-sharing (borrowing) create outcomes (issue #198)
+#
+# ``POST /almaws/v1/users/{user_id}/resource-sharing-requests`` fails with a
+# small set of Alma codes a caller needs to tell apart. Each gets its own
+# type under ``AlmaRSRequestError`` (catch that for "any of these"). They are
+# mapped only on that surface; see ``_RS_CREATE_ERROR_CODES``.
+# -----------------------------------------------------------------------------
+
+class AlmaRSRequestError(AlmaAPIError):
+    """Base for the typed resource-sharing create outcomes (issue #198).
+
+    Never raised itself; catch it to handle every subclass below at once.
+    """
+    pass
+
+
+class AlmaRSDuplicateRequestError(AlmaRSRequestError):
+    """Patron already has this request (Alma error code 402362).
+
+    May be an earlier attempt of the same request that timed out; see
+    ``Users.create_user_rs_request(..., reconcile=True)``.
+    """
+    pass
+
+
+class AlmaRSAvailabilityWarningError(AlmaRSRequestError):
+    """The institution's own inventory has services for the title (Alma error code 401604).
+
+    A warning that blocks the create (HTTP 400). Retrying with
+    ``override_blocks=True`` sends the request anyway; do that only as a
+    deliberate decision.
+    """
+    pass
+
+
+class AlmaRSInvalidPickupLocationError(AlmaRSRequestError):
+    """The selected pickup location is not valid (Alma error code 401929)."""
+    pass
+
+
+class AlmaRSMissingArticleFieldsError(AlmaRSRequestError):
+    """Mandatory article fields are missing (Alma error code 401930).
+
+    Alma asks for ``journal_title``, ``year`` and ``author`` on an article
+    request.
+    """
+    pass
+
+
+class AlmaRSPatronNotAffiliatedError(AlmaRSRequestError):
+    """Patron is not affiliated with a resource sharing library (Alma error code 401768)."""
+    pass
+
+
 class AlmaAnalyticsStalledError(AlmaAPIError):
     """An Analytics report stopped making progress (issue #229).
 
@@ -476,7 +531,24 @@ ERROR_CODE_REGISTRY: Dict[str, type] = {
     # Like ``401861`` it arrives as HTTP 400, so the 404 status-fallback never
     # fires; map it explicitly.
     "401890":   AlmaResourceNotFoundError,
+    # Issue #198: resource-sharing (borrowing) create outcomes. Scoped to
+    # that surface in ``_classify_error``; see ``_RS_CREATE_ERROR_CODES``.
+    "402362":   AlmaRSDuplicateRequestError,
+    "401604":   AlmaRSAvailabilityWarningError,
+    "401929":   AlmaRSInvalidPickupLocationError,
+    "401930":   AlmaRSMissingArticleFieldsError,
+    "401768":   AlmaRSPatronNotAffiliatedError,
 }
+
+#: Codes mapped only on the user resource-sharing requests surface (issue
+#: #198). 402362, 401604 and 401768 are published in the users swagger for
+#: ``POST /users/{user_id}/resource-sharing-requests`` alone; 401929 and
+#: 401930 were observed there and are in no swagger. Six-digit Alma codes are
+#: not guaranteed unique across domains, so on any other surface they stay a
+#: plain ``AlmaAPIError``. URL-less calls keep the mapping.
+_RS_CREATE_ERROR_CODES = frozenset(
+    {"402362", "401604", "401929", "401930", "401768"}
+)
 
 
 # --------------------------------------------------------------------------
@@ -931,7 +1003,9 @@ class AlmaAPIClient:
 
         2. If ``alma_code`` is one of the codes Alma publishes with different
            meanings on different endpoints, and ``url`` identifies the
-           endpoint, the endpoint-scoped meaning wins (issue #194).
+           endpoint, the endpoint-scoped meaning wins (issue #194). The
+           resource-sharing create codes (issue #198) are typed only on the
+           user RS-requests surface.
         3. If ``alma_code`` is in ``ERROR_CODE_REGISTRY``, return the mapped
            subclass. For non-operational statuses the code is more specific
            than the status.
@@ -972,6 +1046,15 @@ class AlmaAPIClient:
             alma_code == "40166411"
             and url is not None
             and "/acq/" not in url
+        ):
+            return AlmaAPIError
+
+        # Issue #198: the resource-sharing create codes are typed only on the
+        # user RS-requests surface (or when no URL is available).
+        if (
+            alma_code in _RS_CREATE_ERROR_CODES
+            and url is not None
+            and not _is_rs_request_url(url)
         ):
             return AlmaAPIError
 

@@ -2747,11 +2747,14 @@ class Users:
                 an undocumented value.
             AlmaTimeoutError: If the call times out and is not reconciled.
                 ``request_sent`` says whether Alma received it.
-            AlmaAPIError: If the API request fails (e.g. error code
-                ``401768`` "Patron is not affiliated with a resource
-                sharing library", ``401607`` "Resource sharing library
-                (owner) is missing", or ``402362`` "Patron has
-                duplicate request").
+            AlmaRSRequestError: A subclass per known create outcome
+                (issue #198): ``AlmaRSDuplicateRequestError`` (402362),
+                ``AlmaRSAvailabilityWarningError`` (401604),
+                ``AlmaRSInvalidPickupLocationError`` (401929),
+                ``AlmaRSMissingArticleFieldsError`` (401930),
+                ``AlmaRSPatronNotAffiliatedError`` (401768).
+            AlmaAPIError: If the API request fails otherwise (e.g.
+                ``401607`` "Resource sharing library (owner) is missing").
         """
         # Mirrors Users.create_user_request (Refs #41) — same
         # "validate id + non-empty body, POST body verbatim, optional

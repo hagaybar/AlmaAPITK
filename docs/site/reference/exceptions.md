@@ -21,6 +21,18 @@ derive from `ValueError`.
 
 ::: almaapitk.client.AlmaAPIClient.AlmaInvalidPolModeError
 
+::: almaapitk.client.AlmaAPIClient.AlmaRSRequestError
+
+::: almaapitk.client.AlmaAPIClient.AlmaRSDuplicateRequestError
+
+::: almaapitk.client.AlmaAPIClient.AlmaRSAvailabilityWarningError
+
+::: almaapitk.client.AlmaAPIClient.AlmaRSInvalidPickupLocationError
+
+::: almaapitk.client.AlmaAPIClient.AlmaRSMissingArticleFieldsError
+
+::: almaapitk.client.AlmaAPIClient.AlmaRSPatronNotAffiliatedError
+
 ::: almaapitk.client.AlmaAPIClient.AlmaTimeoutError
 
 ::: almaapitk.client.AlmaAPIClient.CredentialError

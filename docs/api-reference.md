@@ -661,6 +661,11 @@ so existing `except AlmaAPIError:` blocks keep catching them.
 | `AlmaServerError` | HTTP **5xx** | Alma-side failure. The retry adapter has already retried it, except a 500 from Analytics, which usually means a nonexistent report path and is raised at once (issue #208). Consider re-queueing the job and alerting an operator. |
 | `AlmaDuplicateInvoiceError` | Alma error code **402459** | Invoice already exists for the given vendor. Branch on this in invoice-creation flows to skip / surface a "duplicate" outcome instead of bubbling a generic error. |
 | `AlmaInvalidPolModeError` | Alma error code **40166411** | POL is not in the right mode for the requested operation. Re-check POL status before retrying (e.g., POL must be SENT before receiving). |
+| `AlmaRSDuplicateRequestError` | Alma error code **402362**, on `POST /users/{user_id}/resource-sharing-requests` only | Patron already has this request. It may be your own earlier attempt that timed out: `create_user_rs_request(..., reconcile=True)` looks it up by marker. |
+| `AlmaRSAvailabilityWarningError` | Alma error code **401604**, same endpoint | The institution's own inventory has services for the title. Decide deliberately whether to retry with `override_blocks=True`. |
+| `AlmaRSInvalidPickupLocationError` | Alma error code **401929**, same endpoint | The pickup location is not valid for this request. Fix `pickup_location` / `pickup_location_type`. |
+| `AlmaRSMissingArticleFieldsError` | Alma error code **401930**, same endpoint | An article request lacks `journal_title`, `year` or `author`. Enrich the citation and retry. |
+| `AlmaRSPatronNotAffiliatedError` | Alma error code **401768**, same endpoint | The patron is not affiliated with a resource sharing library. Not retryable; surface to staff. |
 | `AlmaTimeoutError` | A connect or read timeout (also a `requests.exceptions.Timeout`, so older handlers still catch it) | Check `request_sent`: `False` means Alma never got the request, so retrying is safe; `True` means a write may have succeeded. For resource-sharing creates, `create_user_rs_request(..., reconcile=True)` resolves this with a note marker (issue #196). Raise the limit per call with `timeout=`. |
 | `AlmaAnalyticsStalledError` | `Analytics.fetch_report_rows()` gets no new rows for `max_empty_pages` pages (default 20) or `max_stall_seconds` (default 600), or exceeds `max_pages` | The report is stuck on Alma's side. Fail the job and let the next scheduled run try again (issue #229). |
 | `AlmaOperationCancelled` | The `should_stop` callable passed to `Analytics.fetch_report_rows()` returned `True` | The caller asked to stop, e.g. a user cancelled the job. Usually record as "cancelled", not as a failure. |
@@ -695,6 +700,11 @@ except AlmaAPIError as e:
     # Fallthrough — generic failure.
     print(f"Unhandled API error: {e} (code={e.alma_code})")
 ```
+
+The five resource-sharing types above share the parent `AlmaRSRequestError`
+(issue #198), so `except AlmaRSRequestError` catches any of them. Their codes
+are typed only on the borrowing-request endpoint; elsewhere they stay a plain
+`AlmaAPIError`.
 
 When to catch the bare `AlmaAPIError` base class: any catch-all where
 you just want to log/alert and move on. When to catch a specific

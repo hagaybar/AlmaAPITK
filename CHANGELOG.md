@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Added
 
+- **Typed exceptions for resource-sharing create outcomes** (#198): a failing
+  `POST /almaws/v1/users/{user_id}/resource-sharing-requests` now raises
+  `AlmaRSDuplicateRequestError` (402362), `AlmaRSAvailabilityWarningError` (401604),
+  `AlmaRSInvalidPickupLocationError` (401929), `AlmaRSMissingArticleFieldsError` (401930) or
+  `AlmaRSPatronNotAffiliatedError` (401768), all under `AlmaRSRequestError` (an `AlmaAPIError`,
+  so existing `except AlmaAPIError` blocks still catch them). Typed only on that endpoint;
+  elsewhere the codes stay a plain `AlmaAPIError`.
+
 - **One personal-data mask** (#256): `almaapitk.redact(obj)` and `almaapitk.redact_text(str)`
   expose the #142 logic as a public API with one field list (`almaapitk.redaction`). The list
   adds staff names in records (`created_by`, `operator`, `approved_by`, ...), free-text notes

@@ -36,6 +36,21 @@ The following symbols are exported and part of the stable public API:
 | `AlmaAPIError` | exception | Base exception for Alma API errors with `status_code` and `response` attributes |
 | `AlmaValidationError` | exception | Exception for input validation failures (inherits from `ValueError`) |
 
+### Resource-sharing create outcomes (issue #198)
+
+Raised by a failing `POST /almaws/v1/users/{user_id}/resource-sharing-requests`
+(`Users.create_user_rs_request`). All subclass `AlmaRSRequestError`, itself an `AlmaAPIError`.
+The codes are typed only on that endpoint; elsewhere they stay a plain `AlmaAPIError`.
+
+| Symbol | Type | Description |
+|--------|------|-------------|
+| `AlmaRSRequestError` | exception | Parent of the five below; catch it for any of them |
+| `AlmaRSDuplicateRequestError` | exception | `402362`: patron already has this request |
+| `AlmaRSAvailabilityWarningError` | exception | `401604`: own inventory has services for the title; `override_blocks=True` sends anyway |
+| `AlmaRSInvalidPickupLocationError` | exception | `401929`: pickup location not valid |
+| `AlmaRSMissingArticleFieldsError` | exception | `401930`: missing `journal_title` / `year` / `author` on an article request |
+| `AlmaRSPatronNotAffiliatedError` | exception | `401768`: patron not affiliated with a resource sharing library |
+
 ### Domain Classes
 
 | Symbol | Type | Description |

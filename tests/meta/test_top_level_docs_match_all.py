@@ -86,6 +86,13 @@ NON_DOMAIN_EXPORTS: frozenset[str] = frozenset(
         "AlmaResourceNotFoundError",
         "AlmaDuplicateInvoiceError",
         "AlmaInvalidPolModeError",
+        # Resource-sharing create outcomes (issue #198)
+        "AlmaRSRequestError",
+        "AlmaRSDuplicateRequestError",
+        "AlmaRSAvailabilityWarningError",
+        "AlmaRSInvalidPickupLocationError",
+        "AlmaRSMissingArticleFieldsError",
+        "AlmaRSPatronNotAffiliatedError",
         # requests timeouts, typed (issue #196)
         "AlmaTimeoutError",
         # Analytics stall guard and cooperative cancel (issue #229)

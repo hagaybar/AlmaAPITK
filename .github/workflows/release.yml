@@ -12,6 +12,12 @@
 # PyPI-side setup (one-time, manual): configure almaapitk as a Trusted Publisher
 # on pypi.org pointing at this repo + workflow filename `release.yml`.
 # See docs/RELEASE_CHECKLIST.md Phase J for the dashboard URL.
+#
+# protocol-check (issue #305): publish also needs this job, which refuses to
+# publish unless the release checklist was followed (tagged commit on main,
+# tag == pyproject version, CHANGELOG section, green TestPyPI dry run, no open
+# release-blocker, green ci.yml run on the tagged commit). Logic and unit
+# tests: scripts/ci/check_release_protocol.py, tests/unit/test_check_release_protocol.py.
 
 name: release
 
@@ -21,6 +27,33 @@ on:
       - "v*"
 
 jobs:
+  protocol-check:
+    name: release protocol check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # list testpypi.yml / ci.yml runs
+      issues: read    # list open release-blocker issues
+    steps:
+      - name: Checkout (full history, to test the commit is on main)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the release checklist was followed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python scripts/ci/check_release_protocol.py
+          --tag "${{ github.ref_name }}"
+          --sha "${{ github.sha }}"
+          --repo "${{ github.repository }}"
+
   build:
     uses: ./.github/workflows/_build.yml
     permissions:
@@ -28,7 +61,7 @@ jobs:
 
   publish:
     name: publish to PyPI
-    needs: build
+    needs: [protocol-check, build]
     runs-on: ubuntu-latest
     permissions:
       id-token: write   # required for PyPI Trusted Publishing (OIDC)

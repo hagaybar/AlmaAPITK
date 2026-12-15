@@ -37,6 +37,8 @@ from typing import Any, Callable
 # A GitHub API GET: path (with query) -> parsed JSON.
 ApiGet = Callable[[str], Any]
 
+PAGE_SIZE = 100
+
 
 def gh_api_get(path: str) -> Any:
     """GET a GitHub REST path through the ``gh`` CLI and parse the JSON."""
@@ -104,10 +106,19 @@ def check_testpypi_dry_run(version: str, repo: str, api: ApiGet) -> str | None:
 
 def check_no_release_blockers(repo: str, api: ApiGet) -> str | None:
     """Phase A: no open issue labelled ``release-blocker``."""
-    items = api(
-        f"repos/{repo}/issues?labels=release-blocker&state=open&per_page=100"
-    )
-    numbers = [i["number"] for i in items if "pull_request" not in i]
+    # The issues endpoint also returns PRs, so walk every page: a page full of
+    # labelled PRs must not hide a real issue on a later page.
+    numbers: list[int] = []
+    page = 1
+    while True:
+        items = api(
+            f"repos/{repo}/issues?labels=release-blocker&state=open"
+            f"&per_page={PAGE_SIZE}&page={page}"
+        )
+        numbers += [i["number"] for i in items if "pull_request" not in i]
+        if len(items) < PAGE_SIZE:
+            break
+        page += 1
     if not numbers:
         return None
     listed = ", ".join(f"#{n}" for n in numbers)
@@ -160,24 +171,30 @@ def run_checks(
     version = version_from_tag(tag)
     if version is None:
         return [f"Tag {tag} is not a release tag of the form v<version>."]
-    checks: list[Callable[[], str | None]] = [
-        lambda: check_commit_on_main(sha, is_ancestor),
-        lambda: check_tag_matches_pyproject(
+    # (checklist step, check): the step names the failure even when the
+    # check itself cannot run.
+    checks: list[tuple[str, Callable[[], str | None]]] = [
+        ("Phase I (release PR)", lambda: check_commit_on_main(sha, is_ancestor)),
+        ("Phase E (version bump)", lambda: check_tag_matches_pyproject(
             tag, (root / "pyproject.toml").read_text(encoding="utf-8")
-        ),
-        lambda: check_changelog_section(
+        )),
+        ("Phase D (CHANGELOG)", lambda: check_changelog_section(
             version, (root / "CHANGELOG.md").read_text(encoding="utf-8")
-        ),
-        lambda: check_testpypi_dry_run(version, repo, api),
-        lambda: check_no_release_blockers(repo, api),
-        lambda: check_ci_green(sha, repo, api),
+        )),
+        ("Phase H (TestPyPI dry run)",
+         lambda: check_testpypi_dry_run(version, repo, api)),
+        ("Phase A (pre-flight)", lambda: check_no_release_blockers(repo, api)),
+        ("Tests not green", lambda: check_ci_green(sha, repo, api)),
     ]
     failures = []
-    for check in checks:
+    for step, check in checks:
         try:
             line = check()
         except Exception as exc:  # a check that cannot run is a failed check
-            line = f"Protocol check could not run ({type(exc).__name__}: {exc})."
+            line = (
+                f"{step} could not be checked "
+                f"({type(exc).__name__}: {exc}); treated as missed."
+            )
         if line:
             failures.append(line)
     return failures

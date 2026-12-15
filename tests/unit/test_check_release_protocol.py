@@ -145,8 +145,50 @@ def test_api_error_is_a_failure_not_a_crash(tmp_path):
         raise RuntimeError("boom")
 
     failures = check(tmp_path, api=broken)
-    assert len(failures) == 3
-    assert all("could not run" in f for f in failures)
+    assert [f.split(" could not be checked")[0] for f in failures] == [
+        "Phase H (TestPyPI dry run)",
+        "Phase A (pre-flight)",
+        "Tests not green",
+    ]
+    assert all("RuntimeError: boom" in f for f in failures)
+
+
+def test_unreadable_file_names_its_phase(tmp_path):
+    root = make_root(tmp_path)
+    (root / "CHANGELOG.md").unlink()
+    failures = run_checks("v1.2.3", SHA, REPO, root, api=FakeApi(), is_ancestor=on_main)
+    assert len(failures) == 1
+    assert failures[0].startswith("Phase D (CHANGELOG) could not be checked")
+
+
+def test_git_error_names_its_phase(tmp_path):
+    def broken(commit, ref):
+        raise OSError("no git")
+
+    failures = check(tmp_path, is_ancestor=broken)
+    assert len(failures) == 1
+    assert failures[0].startswith("Phase I (release PR) could not be checked")
+
+
+def test_release_blocker_on_a_later_page_is_found(tmp_path):
+    from scripts.ci.check_release_protocol import PAGE_SIZE
+
+    prs = [{"number": 1000 + n, "pull_request": {}} for n in range(PAGE_SIZE)]
+    pages = {1: prs, 2: [{"number": 42}]}
+    api = FakeApi()
+    api.blockers = None
+
+    def paged(path):
+        if "/issues?" in path:
+            api.paths.append(path)
+            page = int(path.rsplit("page=", 1)[1])
+            return pages.get(page, [])
+        return api(path)
+
+    failures = check(tmp_path, api=paged)
+    assert len(failures) == 1
+    assert failures[0].startswith("Phase A") and "#42" in failures[0]
+    assert sum("/issues?" in p for p in api.paths) == 2
 
 
 def test_non_release_tag_fails(tmp_path):

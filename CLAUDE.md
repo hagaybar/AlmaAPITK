@@ -60,8 +60,7 @@ Work can start from the owner's agent board, one agent per card and one issue pe
   `*`: the whole repo (`.github/`, `config/`, `pyproject.toml`, `poetry.lock`, `Makefile`,
   `README.md`, `CLAUDE.md`, other root files); it clashes with every lane. `.github/**` still
   needs the owner (R7).
-- Every issue names its lane on the line with its risk: `**Risk: low** (…). **Lane:** src/.
-  Who: agent.` Pick the narrowest lane that holds every file the issue changes (not files it only
+- Every issue names its lane in its **Lane:** line (see Issue format). Pick the narrowest lane that holds every file the issue changes (not files it only
   reads). A change that touches two lanes is `*`; split work to fit a lane where that is natural.
   A new public symbol usually also touches `docs/API_CONTRACT.md` or `README.md`, so it is `*`.
 - On a card, change only files in its lane. If the work needs a file outside it, stop and ask the
@@ -81,14 +80,28 @@ owner bumps them).
 - An issue that changes after it was marked (a new question, a wider lane, a higher risk) loses
   `auto-build: safe`: remove it and say why in a comment.
 
+## Issue format (every new issue)
+
+Write every new issue work-ready, parts in this order: **title** (the outcome, not the
+technique); **Why** (one or two plain sentences on what changes for users); **Done when** (a
+checklist a test or a person can verify); **Lane** (above); **Risk** (`Risk: low|medium|high`
+plus one reason; low only if it touches no production, no build/dependency/deploy file, no rule
+book (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.github/`, pre-commit), fits one PR of under ~400
+lines and 20 files, and is easy to undo); **Order** (`Blocked by #N`, `Blocks #N` or
+`Any order`; those words nowhere else); **Decide first** (owner choices as options A, B… with a
+recommendation, or empty); **Out of scope** (always including test answer keys: expected-output
+and fixture files). Domain detail (endpoints, methods, files) goes below these parts. Too big
+for one PR: split it, and the parent becomes an umbrella checklist that is never built. Once
+work starts the text is frozen; changes go in comments. One issue, one PR.
+
 ## Backlog
 
 - Architecture: `is:open is:issue label:enhancement -label:api-coverage`
 - API coverage: `is:open is:issue label:api-coverage` (use `priority:*` labels to narrow)
 - Bugs: `is:open is:issue label:bug`
 
-Coverage issues follow a standard body (Domain, Priority, Effort, endpoints, methods to add,
-files to touch, acceptance criteria). Check the backlog before proposing a new improvement;
+Coverage issues add a standard detail section under the format above (Domain, Priority, Effort,
+endpoints, methods to add, files to touch). Check the backlog before proposing a new improvement;
 it is probably already filed. Design rationale:
 `docs/superpowers/specs/2026-04-30-coverage-expansion-design.md`.
 

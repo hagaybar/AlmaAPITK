@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Added
 
+- **Type hints visible to editors and type checkers** (#300): the package now ships an empty
+  `py.typed` marker (PEP 561), so mypy, pyright and IDEs use the library's inline type hints.
+  A unit test checks that the built wheel contains it.
+
 - **Typed exceptions for resource-sharing create outcomes** (#198): a failing
   `POST /almaws/v1/users/{user_id}/resource-sharing-requests` now raises
   `AlmaRSDuplicateRequestError` (402362), `AlmaRSAvailabilityWarningError` (401604),

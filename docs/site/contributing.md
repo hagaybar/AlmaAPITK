@@ -15,10 +15,13 @@ splits that area between two classes:
   information and members (`get_set_info`, `get_set_members`, `list_sets`, …)
   and changing sets (`create_set`, `update_set`, `delete_set`,
   `add_members_to_set`, `remove_members_from_set`).
-- **`Configuration`** came later and holds **everything else** in that area:
-  libraries, departments, circulation desks, locations, code and mapping
-  tables, import and deposit profiles, letters, printers, jobs and general
-  configuration.
+- **`Configuration`** came later and wraps much of the rest of that area,
+  for example libraries and their circulation desks and locations
+  (`/conf/libraries`), departments, code and mapping tables, import and
+  deposit profiles, letters, printers, workflows (`/conf/workflows`) and
+  general configuration (`/conf/general`). It does not cover every
+  configuration endpoint; Alma's job endpoints (`/conf/jobs`), for one,
+  have no method yet.
 
 The split is historical, not a design choice, and it makes script writers guess
 which class holds what. The plan is to give sets one home in `Configuration`,
@@ -32,7 +35,8 @@ in stages, without breaking running scripts
 3. `Admin` is removed, one release later, and only after every known consumer
    project has moved to `Configuration`.
 
-Until then: use `Admin` for sets and `Configuration` for the rest. New
+Until then: use `Admin` for sets and `Configuration` for the other
+configuration calls it offers. New
 configuration-area methods go in `Configuration`.
 
 ## How work is done

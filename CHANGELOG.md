@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Added
 
+- **Type hints visible to editors and type checkers** (#300): the package now ships an empty
+  `py.typed` marker (PEP 561), so mypy, pyright and IDEs use the library's inline type hints.
+  A unit test checks that the built wheel contains it.
+
 - **Client-side pace limit** (#8): `AlmaAPIClient(rate_limit=N)` caps the client at N
   requests per minute over a rolling 60-second window. When the window is full the client
   waits until a slot frees and logs a WARNING with the wait (`sleep_seconds`) and how full

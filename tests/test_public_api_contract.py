@@ -427,6 +427,15 @@ class TestMigrationReadiness(unittest.TestCase):
         self.assertIsNotNone(Users)
         self.assertIsNotNone(ResourceSharing)
 
+    def test_client_rate_limit_kwarg_contract(self):
+        """AlmaAPIClient takes keyword-only ``rate_limit`` (requests per
+        minute), defaulting to ``None`` (pacing off) (issue #8)."""
+        import inspect
+        from almaapitk import AlmaAPIClient
+        param = inspect.signature(AlmaAPIClient.__init__).parameters['rate_limit']
+        self.assertEqual(param.kind, inspect.Parameter.KEYWORD_ONLY)
+        self.assertIsNone(param.default)
+
 
 if __name__ == '__main__':
     unittest.main()

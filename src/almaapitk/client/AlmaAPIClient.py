@@ -10,10 +10,19 @@ import urllib3.exceptions
 import json
 from typing import Optional, Dict, Any, Iterator, Tuple
 import time
+from collections import deque
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from almaapitk.alma_logging import get_logger
 from almaapitk.redaction import masked_exception, redact_text
+
+# Clock and sleep used by the pace limit (issue #8). Module-level aliases so
+# tests can patch them without touching ``time`` globally.
+_monotonic = time.monotonic
+_sleep = time.sleep
+
+# Length of the pace-limit window, in seconds (the limit is per minute).
+RATE_LIMIT_WINDOW_SECONDS = 60.0
 
 
 # Default per-request timeout (seconds) for Alma API calls. Lowered from
@@ -673,6 +682,7 @@ class AlmaAPIClient:
         timeout: Optional[float] = None,
         region: str = DEFAULT_REGION,
         host: Optional[str] = None,
+        rate_limit: Optional[int] = None,
     ):
         """Initialize the API client.
 
@@ -715,12 +725,25 @@ class AlmaAPIClient:
                 — useful for staging proxies, on-prem mirrors, and
                 tests. The value is stored verbatim on
                 ``self.base_url``.
+            rate_limit: Client-side pace limit, in **requests per minute**.
+                ``None`` (the default) turns it off. When set, the client
+                keeps a rolling 60-second window of its request times and,
+                before a request that would exceed the limit, waits until
+                the oldest one leaves the window, logging a WARNING with
+                the wait and how full the window is. Alma's published API
+                governance thresholds are 50 requests/sec and 1500
+                requests/min per institution in production, and 10
+                requests/sec and 300 requests/min in Sandbox. The value is
+                used as given, never capped to those numbers. The limit is
+                per client instance in one process: separate processes or
+                clients do not share a budget. Must be an ``int >= 1``.
 
         Raises:
             AlmaValidationError: If ``max_retries`` is negative or not an
                 int, if ``backoff_factor`` is negative or not numeric,
                 if ``timeout`` is non-positive or non-numeric, or if
-                ``region`` is not a known key and ``host`` is not given.
+                ``region`` is not a known key and ``host`` is not given,
+                or if ``rate_limit`` is not ``None`` or an ``int >= 1``.
 
         Pattern source: GitHub issue #5 (HTTP: retry with exponential
         backoff for 429/5xx), issue #6 (HTTP: make timeout configurable;
@@ -752,6 +775,10 @@ class AlmaAPIClient:
         # same values on ``self``.
         self._region = region
         self._host_override = host
+        # Client-side pace limit (issue #8); off when ``None``.
+        self._validate_rate_limit(rate_limit)
+        self.rate_limit = rate_limit
+        self._request_times: deque = deque()
         # Logger is set up first so ``_load_configuration`` can use
         # ``self.logger`` instead of ``print()``. Only ``self.environment``
         # (set above) is required for logger setup.
@@ -759,6 +786,47 @@ class AlmaAPIClient:
         self._load_configuration()
         self._setup_headers()
         self._setup_session()
+
+    @staticmethod
+    def _validate_rate_limit(rate_limit: Any) -> None:
+        """Reject anything but ``None`` or a positive ``int`` (issue #8)."""
+        if rate_limit is None:
+            return
+        if (not isinstance(rate_limit, int) or isinstance(rate_limit, bool)
+                or rate_limit < 1):
+            raise AlmaValidationError(
+                f"rate_limit must be None or an int >= 1 (requests per "
+                f"minute); got {rate_limit!r}"
+            )
+
+    def _enforce_rate_limit(self) -> None:
+        """Wait if this request would exceed ``rate_limit`` per minute.
+
+        Keeps a rolling window of request times; requests older than
+        60 seconds leave it. When the window is full, sleeps until its
+        oldest request leaves, logging a WARNING first. No-op when
+        ``rate_limit`` is ``None``. Pattern source: issue #8.
+        """
+        if self.rate_limit is None:
+            return
+        times = self._request_times
+        now = _monotonic()
+        while times and now - times[0] >= RATE_LIMIT_WINDOW_SECONDS:
+            times.popleft()
+        if len(times) >= self.rate_limit:
+            sleep_for = RATE_LIMIT_WINDOW_SECONDS - (now - times[0])
+            if sleep_for > 0:
+                self.logger.warning(
+                    "Rate limit reached; waiting before next request",
+                    rate_limit_per_min=self.rate_limit,
+                    window_requests=len(times),
+                    sleep_seconds=round(sleep_for, 3),
+                )
+                _sleep(sleep_for)
+            now = _monotonic()
+            while times and now - times[0] >= RATE_LIMIT_WINDOW_SECONDS:
+                times.popleft()
+        times.append(_monotonic())
 
     @staticmethod
     def _validate_retry_kwargs(max_retries: Any, backoff_factor: Any) -> None:
@@ -1262,6 +1330,10 @@ class AlmaAPIClient:
                 "instance to make further API calls."
             )
 
+        self._validate_timeout(timeout)
+        # Issue #8: client-side pace limit, before anything hits the wire.
+        self._enforce_rate_limit()
+
         url = self._build_url(endpoint)
         headers = self._prepare_headers(content_type)
         if custom_headers:
@@ -1282,7 +1354,6 @@ class AlmaAPIClient:
         # explicit content_type go via ``json=`` so requests sets the
         # Content-Type to application/json correctly; everything else goes
         # via ``data=``. This preserves the prior per-verb dispatch.
-        self._validate_timeout(timeout)
         effective_timeout = timeout if timeout is not None else self.timeout
         request_kwargs: Dict[str, Any] = {
             'headers': headers,

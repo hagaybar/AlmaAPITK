@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Added
 
+- **Client-side pace limit** (#8): `AlmaAPIClient(rate_limit=N)` caps the client at N
+  requests per minute over a rolling 60-second window. When the window is full the client
+  waits until a slot frees and logs a WARNING with the wait (`sleep_seconds`) and how full
+  the window is (`window_requests`, `rate_limit_per_min`). The value is used as given, not
+  capped to Alma's published thresholds (production 1500/min, Sandbox 300/min). The limit is
+  per client in one process; separate processes do not share a budget.
+  **Default: off (`rate_limit=None`)**, by owner decision on 2026-12-15, so no consumer's job
+  speed changes on upgrade; scripts that run bulk jobs turn pacing on when they want it.
+
 - **Typed exceptions for resource-sharing create outcomes** (#198): a failing
   `POST /almaws/v1/users/{user_id}/resource-sharing-requests` now raises
   `AlmaRSDuplicateRequestError` (402362), `AlmaRSAvailabilityWarningError` (401604),

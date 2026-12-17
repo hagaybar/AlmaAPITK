@@ -84,6 +84,21 @@ errors chained as `__cause__` or re-raised by the client are masked copies of th
 type. `repr(AlmaResponse)` shows status only. Field list and
 rules: `docs/site/guides/personal-data-mask.md`.
 
+### Pace limit (`rate_limit`)
+
+`AlmaAPIClient(..., rate_limit=N)` is a keyword-only setting, in **requests per minute**.
+
+- **Default `None`: pacing off.** Requests go out as fast as the caller sends them.
+- **Accepted values:** `None` or an `int >= 1`. Anything else (0, negatives, floats, strings,
+  `bool`) raises `AlmaValidationError` at construction. The value is used as given, never
+  capped to Alma's published thresholds (production 50/sec, 1500/min; Sandbox 10/sec, 300/min).
+- **Behaviour:** the client keeps a rolling 60-second window of its own request times. Before
+  a request that would exceed `N` in that window, it waits until the oldest request leaves
+  the window and logs a WARNING with `sleep_seconds`, `window_requests` and
+  `rate_limit_per_min`. Every call is paced, including `raw_request` and `iter_paged`.
+- **Scope:** per client instance in one process. Separate clients or processes do not share
+  a budget.
+
 ### Basic Usage
 
 ```python

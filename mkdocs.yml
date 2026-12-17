@@ -118,3 +118,4 @@ nav:
       - Analytics: reference/analytics.md
       - Configuration: reference/configuration.md
       - Utilities: reference/utilities.md
+  - Contributing: contributing.md

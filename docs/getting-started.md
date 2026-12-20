@@ -299,7 +299,24 @@ python quickstart.py
 
 ## Working with Domain Classes
 
-AlmaAPITK provides specialized domain classes for common operations:
+The main areas are reachable straight from the client, with nothing else to import:
+
+```python
+from almaapitk import AlmaAPIClient
+
+client = AlmaAPIClient('SANDBOX')
+
+libraries = client.conf.list_libraries()
+# user = client.users.get_user('user_primary_id')
+```
+
+The accessors are `client.acq`, `client.bibs`, `client.users`, `client.analytics` and
+`client.conf`. Each one creates its domain object on first use and then returns the same one.
+After `client.switch_environment(...)` they give new objects for the new environment, so don't
+keep using one you saved before the switch.
+
+You can also create the domain classes yourself. Both styles do the same thing, and `Admin`
+and `ResourceSharing` are available only this way:
 
 ```python
 from almaapitk import (

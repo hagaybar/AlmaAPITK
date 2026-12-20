@@ -15,7 +15,8 @@ A Python toolkit for interacting with the Ex Libris Alma ILS (Integrated Library
   - `Admin` - Sets management (BIB_MMS, USER), full CRUD + member management
   - `Analytics` - Analytics reports with pagination support
   - `BibliographicRecords` - Bib records, holdings, items; structure-driven
-    record creation (`create_record_from_fields`, optional pymarc adapter)
+    record creation (`create_record_from_fields`, optional pymarc adapter);
+    MARC editing with pymarc (`get_record_marc`, `update_record_marc`)
   - `Configuration` - Libraries/locations, code tables, letters, mapping tables
     *(active expansion area — more endpoints land in each 0.x release)*
   - `ResourceSharing` - Lending/borrowing via Partners API
@@ -112,6 +113,26 @@ record = bibs.get_record("99123456789")
 
 # Get holdings for a bib
 holdings = bibs.get_holdings("99123456789")
+```
+
+To change MARC fields, fetch the record as a [pymarc](https://pymarc.readthedocs.io/) object,
+edit as many fields as you need, and save once (`pip install "almaapitk[pymarc]"`):
+
+```python
+import pymarc
+from almaapitk import AlmaAPIClient
+
+client = AlmaAPIClient('SANDBOX')
+mms_id = "991234567890123456"
+
+record = client.bibs.get_record_marc(mms_id)      # a pymarc.Record
+record["245"]["a"] = "New title"
+record.add_ordered_field(pymarc.Field(
+    tag="650",
+    indicators=[" ", "0"],
+    subfields=[pymarc.Subfield(code="a", value="Data science")],
+))
+client.bibs.update_record_marc(mms_id, record)    # one save for all edits
 ```
 
 ### Resource Sharing

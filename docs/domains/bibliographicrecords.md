@@ -286,6 +286,40 @@ response = bibs.update_record(
 
 ---
 
+#### `get_record_marc(mms_id)` and `update_record_marc(mms_id, record, ...)` *(issue #19)*
+
+The recommended way to change MARC fields: fetch the bib as a `pymarc.Record`, edit any
+number of fields, save once. Requires `pip install almaapitk[pymarc]`; without it both raise
+`ImportError`.
+
+```python
+import pymarc
+from almaapitk import AlmaAPIClient
+
+client = AlmaAPIClient('SANDBOX')
+mms_id = "991234567890123456"
+
+record = client.bibs.get_record_marc(mms_id)      # a pymarc.Record
+record["245"]["a"] = "New title"
+record.add_ordered_field(pymarc.Field(
+    tag="650",
+    indicators=[" ", "0"],
+    subfields=[pymarc.Subfield(code="a", value="Data science")],
+))
+client.bibs.update_record_marc(mms_id, record)    # one save for all edits
+```
+
+`update_record_marc` takes the same options as `update_record`, with the same defaults.
+
+- The record replaces the bib's MARC: a field missing from it is removed in Alma.
+- Fields you did not touch are sent back as they were fetched.
+- `stale_version_check=True` makes Alma refuse the save (`AlmaAPIError`) if the bib changed
+  since it was fetched. Fetch again before a second checked save.
+- A record with no fields, or with a malformed field, raises `AlmaValidationError` and
+  nothing is sent.
+
+---
+
 #### `delete_record(mms_id, override_attached_items)`
 
 Delete a bibliographic record.
@@ -324,7 +358,8 @@ response = bibs.delete_record(
 
 #### `update_marc_field(mms_id, field, subfields, ind1, ind2, mode="replace_first")`
 
-Update, replace, or append a MARC field in a bibliographic record.
+Update, replace, or append a MARC field in a bibliographic record. Each call is its own
+fetch and save; to change several fields, use `get_record_marc` / `update_record_marc`.
 
 **Signature** *(changed in 0.5.0 — issues #184/#185)*:
 ```python

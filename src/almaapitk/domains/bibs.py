@@ -1,8 +1,11 @@
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 from almaapitk.client.AlmaAPIClient import AlmaAPIClient, AlmaAPIError, AlmaResponse, AlmaValidationError
+
+if TYPE_CHECKING:  # optional extra: never imported at runtime from here
+    import pymarc
 
 # Accepted shapes for a datafield's subfields (issue #185). Either:
 #   * a ``dict`` — backward-compatible, but a dict key cannot repeat, so it
@@ -258,6 +261,10 @@ def _pymarc_record_to_spec(record: Any) -> Dict[str, Any]:
 
     Returns:
         A spec dict suitable for :func:`build_alma_bib_xml`.
+
+    Raises:
+        AlmaValidationError: If a data field has one, or more than two,
+            indicators.
     """
     spec: Dict[str, Any] = {"leader": str(record.leader), "fields": []}
 
@@ -268,7 +275,14 @@ def _pymarc_record_to_spec(record: Any) -> Dict[str, Any]:
 
         indicators = getattr(field, "indicators", None)
         if indicators is not None:
-            ind1, ind2 = indicators[0], indicators[1]
+            # pymarc 5.0/5.1 give an empty list for a field created without any.
+            indicators = list(indicators) or [" ", " "]
+            if len(indicators) != 2:
+                raise AlmaValidationError(
+                    f"field {field.tag} must have exactly 2 indicators, "
+                    f"got {len(indicators)}"
+                )
+            ind1, ind2 = indicators
         else:  # pragma: no cover - very old pymarc fallback
             ind1 = getattr(field, "indicator1", " ")
             ind2 = getattr(field, "indicator2", " ")
@@ -294,6 +308,121 @@ def _pymarc_record_to_spec(record: Any) -> Dict[str, Any]:
         )
 
     return spec
+
+
+def _require_pymarc(method: str) -> Any:
+    """Import and return the optional ``pymarc`` module (issue #19).
+
+    Raises:
+        ImportError: If ``pymarc`` is not installed, naming ``method`` and the
+            extra to install.
+    """
+    try:
+        import pymarc
+    except ImportError as exc:
+        raise ImportError(
+            f"{method} requires the optional 'pymarc' extra. "
+            "Install it with: pip install almaapitk[pymarc]"
+        ) from exc
+    return pymarc
+
+
+def _marc_xml_to_pymarc(marc_xml: str) -> "pymarc.Record":
+    """Parse Alma's ``<record>`` MARCXML into a ``pymarc.Record``, unchanged.
+
+    Raises:
+        AlmaValidationError: If the XML or the leader cannot be parsed.
+    """
+    import pymarc
+    from pymarc.leader import Leader
+
+    try:
+        root = ET.fromstring(marc_xml)
+    except ET.ParseError as exc:
+        raise AlmaValidationError(f"Invalid MARC XML: {exc}") from exc
+
+    record = pymarc.Record()
+    try:
+        record.leader = Leader(root.findtext("leader") or "")
+    except pymarc.exceptions.PymarcException as exc:
+        raise AlmaValidationError(
+            "Invalid MARC leader: expected 24 characters"
+        ) from exc
+
+    for control in root.findall("controlfield"):
+        record.add_field(
+            pymarc.Field(tag=control.get("tag"), data=control.text or "")
+        )
+    for data_field in root.findall("datafield"):
+        record.add_field(
+            pymarc.Field(
+                tag=data_field.get("tag"),
+                # A plain list: pymarc.Indicators only exists from pymarc 5.2.
+                indicators=[data_field.get("ind1", " "), data_field.get("ind2", " ")],
+                subfields=[
+                    pymarc.Subfield(code=sf.get("code"), value=sf.text or "")
+                    for sf in data_field.findall("subfield")
+                ],
+            )
+        )
+    return record
+
+
+def _pymarc_to_marc_xml(record: "pymarc.Record") -> str:
+    """Serialise a ``pymarc.Record`` to Alma's ``<bib><record>`` MARCXML.
+
+    Looser than :func:`build_alma_bib_xml` on purpose: a fetched record can
+    hold content that builder rejects (non-numeric local tags such as ``LKR``,
+    uppercase subfield codes), and saving must not refuse or change a field the
+    caller never touched. Only what cannot be a MARC field at all is refused.
+    Control fields are written first; order is otherwise kept.
+
+    Raises:
+        AlmaValidationError: If the record has no fields, or a field has a
+            wrong-length tag, indicator or subfield code, or no content.
+    """
+    fields = _pymarc_record_to_spec(record)["fields"]
+    if not fields:
+        raise AlmaValidationError("record has no fields; refusing to save it")
+
+    bib_elem = ET.Element("bib")
+    record_elem = ET.SubElement(bib_elem, "record")
+    ET.SubElement(record_elem, "leader").text = str(record.leader)
+
+    for field in sorted(fields, key=lambda f: "data" not in f):  # stable sort
+        tag = field["tag"]
+        if len(tag) != 3:
+            raise AlmaValidationError(f"MARC tag must be 3 characters, got {tag!r}")
+
+        if "data" in field:
+            if field["data"] is None:
+                raise AlmaValidationError(f"control field {tag} has no data")
+            control_elem = ET.SubElement(record_elem, "controlfield", tag=tag)
+            control_elem.text = _strip_illegal_xml_chars(field["data"])
+            continue
+
+        if not field["subfields"]:
+            raise AlmaValidationError(
+                f"data field {tag} has no subfields; remove the field or add one"
+            )
+        ind1, ind2 = field["ind1"] or " ", field["ind2"] or " "
+        if len(ind1) != 1 or len(ind2) != 1:
+            raise AlmaValidationError(
+                f"field {tag} indicators must be single characters, "
+                f"got {ind1!r} and {ind2!r}"
+            )
+        data_elem = ET.SubElement(
+            record_elem, "datafield", tag=tag, ind1=ind1, ind2=ind2
+        )
+        for code, value in field["subfields"]:
+            if len(code) != 1:
+                raise AlmaValidationError(
+                    f"subfield code {code!r} in field {tag} must be a single character"
+                )
+            subfield_elem = ET.SubElement(data_elem, "subfield", code=code)
+            subfield_elem.text = _strip_illegal_xml_chars(value)
+
+    return ET.tostring(bib_elem, encoding="unicode")
 
 
 class BibliographicRecords:
@@ -523,6 +652,91 @@ class BibliographicRecords:
         self.logger.info(f"Updated bib record {mms_id}")
         return response
     
+    def get_record_marc(self, mms_id: str) -> "pymarc.Record":
+        """
+        Fetch a bib as a ``pymarc.Record``, ready to edit.
+
+        The recommended way to change MARC fields: fetch once, edit as many
+        fields as needed with pymarc, then save once with
+        :meth:`update_record_marc` (issue #19). Needs the optional extra
+        ``pip install almaapitk[pymarc]``::
+
+            record = bibs.get_record_marc(mms_id)
+            record["245"]["a"] = "New title"
+            record.add_ordered_field(pymarc.Field(
+                tag="650", indicators=[" ", "0"],
+                subfields=[pymarc.Subfield(code="a", value="Science")]))
+            bibs.update_record_marc(mms_id, record)
+
+        Args:
+            mms_id: The MMS ID of the record.
+
+        Returns:
+            The record's leader and fields as a ``pymarc.Record``.
+
+        Raises:
+            ImportError: If ``pymarc`` is not installed.
+            AlmaValidationError: If ``mms_id`` is empty or the record's MARC
+                cannot be parsed.
+            AlmaAPIError: If the record cannot be retrieved or has no MARC XML.
+        """
+        if not mms_id:
+            raise AlmaValidationError("MMS ID is required")
+        _require_pymarc("get_record_marc")
+
+        marc_xml = (self.get_record(mms_id).json().get("anies") or [""])[0]
+        if not marc_xml:
+            self.logger.error(f"No MARC XML found in record {mms_id}")
+            raise AlmaAPIError("No MARC XML found in record")
+        return _marc_xml_to_pymarc(marc_xml)
+
+    def update_record_marc(self, mms_id: str, record: "pymarc.Record",
+                           validate: bool = True, override_warning: bool = True,
+                           override_lock: bool = True,
+                           stale_version_check: bool = False) -> AlmaResponse:
+        """
+        Save a ``pymarc.Record`` over an existing bib, in one call.
+
+        The counterpart of :meth:`get_record_marc`, and the recommended way to
+        change MARC fields: all edits are saved together or not at all. The
+        record **replaces** the bib's MARC, so a field missing from ``record``
+        is removed in Alma; start from :meth:`get_record_marc` rather than a
+        new ``pymarc.Record``. Fields you did not touch are sent back as they
+        were fetched.
+
+        Args:
+            mms_id: The MMS ID of the record to update.
+            record: The edited ``pymarc.Record``.
+            validate: Whether to validate the record.
+            override_warning: Whether to override validation warnings.
+            override_lock: Whether to override record locks.
+            stale_version_check: When ``True``, Alma compares the record's 005
+                with the stored one, to refuse the save if someone changed the
+                bib since it was fetched.
+
+        Returns:
+            AlmaResponse containing the updated record.
+
+        Raises:
+            ImportError: If ``pymarc`` is not installed.
+            AlmaValidationError: If ``mms_id`` is empty, ``record`` is not a
+                ``pymarc.Record``, has no fields, or has a malformed field
+                (nothing is sent).
+            AlmaAPIError: If Alma refuses the update.
+        """
+        if not mms_id:
+            raise AlmaValidationError("MMS ID is required")
+        pymarc = _require_pymarc("update_record_marc")
+        if not isinstance(record, pymarc.Record):
+            raise AlmaValidationError("record must be a pymarc.Record instance")
+
+        marc_xml = _pymarc_to_marc_xml(record)
+        self.logger.info(f"Saving pymarc record to bib {mms_id}")
+        return self.update_record(
+            mms_id, marc_xml, validate=validate, override_warning=override_warning,
+            override_lock=override_lock, stale_version_check=stale_version_check,
+        )
+
     def delete_record(self, mms_id: str, override_attached_items: bool = False) -> AlmaResponse:
         """
         Delete a bibliographic record.
@@ -563,6 +777,11 @@ class BibliographicRecords:
         650 subject headings). This method only touches the occurrence(s)
         selected by ``mode`` and preserves every other occurrence untouched, so
         an update to one instance never silently drops the rest (issue #184).
+
+        Each call fetches and saves the whole record. To change several fields,
+        or for anything beyond one simple edit, the recommended way is
+        :meth:`get_record_marc` + :meth:`update_record_marc`, which save all
+        edits at once.
 
         Args:
             mms_id: The MMS ID of the record.

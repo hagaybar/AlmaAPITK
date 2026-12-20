@@ -436,6 +436,33 @@ results = multi_response.json()
 print(f"Found {results.get('total_record_count')} records")
 ```
 
+### Edit MARC Fields with pymarc
+
+The recommended way to change MARC fields: fetch once, edit freely, save once. Needs the
+optional extra: `pip install "almaapitk[pymarc]"`.
+
+```python
+import pymarc
+from almaapitk import AlmaAPIClient
+
+client = AlmaAPIClient('SANDBOX')
+mms_id = "991234567890123456"
+
+record = client.bibs.get_record_marc(mms_id)      # a pymarc.Record
+record["245"]["a"] = "New title"
+record.add_ordered_field(pymarc.Field(
+    tag="650",
+    indicators=[" ", "0"],
+    subfields=[pymarc.Subfield(code="a", value="Data science")],
+))
+client.bibs.update_record_marc(mms_id, record)    # one save for all edits
+```
+
+The saved record replaces the bib's MARC, so always start from `get_record_marc()`: a field
+missing from the record you save is removed in Alma. Add `stale_version_check=True` to have
+Alma refuse the save (an `AlmaAPIError`) if someone else changed the bib since you fetched it.
+For one simple edit without pymarc, `update_marc_field()` still works.
+
 ### Get Holdings and Items
 
 ```python

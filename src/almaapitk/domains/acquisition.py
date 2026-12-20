@@ -636,7 +636,10 @@ class Acquisitions:
             auto_process: Automatically approve/process the invoice (default: True)
             auto_pay: Automatically mark invoice as paid (default: False)
             check_duplicates: Check if POLs are already invoiced before creating lines (default: False)
-                             Warning: This performs additional API calls and may be slow
+                             Warning: This performs additional API calls and may be slow.
+                             The check runs after the invoice is created: if a POL is
+                             already invoiced, or cannot be checked, the workflow stops
+                             and the new invoice stays in Alma without lines
             **invoice_kwargs: Additional invoice fields (payment, invoice_vat, etc.)
 
         Returns:
@@ -651,8 +654,10 @@ class Acquisitions:
                 - errors: List of any errors encountered (empty if all successful)
 
         Raises:
-            ValueError: If required parameters are missing or invalid
-            AlmaAPIError: If any API operation fails
+            ValueError: If required parameters are missing or invalid, or
+                ``check_duplicates`` finds a POL that is already invoiced
+            AlmaAPIError: If any API operation fails, including a duplicate
+                check that cannot be completed
 
         Example - Simple invoice with lines:
             >>> lines = [
@@ -858,13 +863,20 @@ class Acquisitions:
                                 'pol_id': pol_id,
                                 'existing_invoices': check['invoices']
                             })
-                    except Exception:
+                    except AlmaAPIError as e:
+                        # Issue #245: an unchecked POL may already be invoiced,
+                        # so stop before adding any line.
                         # Issue #154 F-003: traceback is captured via exc_info;
                         # do not interpolate the exception text into the message.
                         self.logger.exception(
                             "Could not check POL for duplicate invoicing",
                             pol_id=pol_id,
+                            invoice_id=invoice_id,
                         )
+                        raise AlmaAPIError(
+                            f"Could not check POL {pol_id} for duplicate invoicing; "
+                            f"invoice {invoice_id} was created without lines: {e}"
+                        ) from e
 
                 if duplicates_found:
                     error_msg = f"Duplicate invoicing detected for {len(duplicates_found)} POL(s)"
@@ -2213,7 +2225,9 @@ class Acquisitions:
                     - status: str
 
         Raises:
-            AlmaAPIError: If invoice search fails
+            AlmaAPIError: If the check cannot be completed: the invoice search,
+                or reading the lines of an invoice it found, fails. A failed
+                check is never reported as ``is_invoiced: False``
 
         Example - Check before creating invoice line:
             >>> check = acq.check_pol_invoiced("POL-12349")
@@ -2227,6 +2241,7 @@ class Acquisitions:
 
         Example - Prevent double invoicing in workflow:
             >>> def safe_create_invoice_line(pol_id, amount):
+            ...     # Raises AlmaAPIError if the check fails, so no line is created
             ...     check = acq.check_pol_invoiced(pol_id)
             ...     if check['is_invoiced']:
             ...         raise ValueError(f"POL {pol_id} already invoiced")
@@ -2322,13 +2337,21 @@ class Acquisitions:
                         self.logger.debug(f"  ⚠️  POL {pol_id} has {result['invoice_count']} existing invoice line(s)")
 
                 else:
-                    self.logger.debug(f"  ⚠️ Could not search invoices: {response.status_code}")
-                    result['search_error'] = f"API returned status {response.status_code}"
+                    raise AlmaAPIError(
+                        f"Could not check if POL {pol_id} is invoiced: "
+                        f"invoice search returned status {response.status_code}",
+                        status_code=response.status_code,
+                        response=response,
+                    )
 
+            except AlmaAPIError:
+                raise
             except Exception as e:
-                self.logger.exception("Could not complete invoice search")
-                # Return inconclusive result
-                result['search_error'] = str(e)
+                # Never report "not invoiced" for a check that did not
+                # complete (issue #245).
+                raise AlmaAPIError(
+                    f"Could not check if POL {pol_id} is invoiced: {e}"
+                ) from e
 
             return result
 

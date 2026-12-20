@@ -52,6 +52,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Changed
 
+- **A report that breaks off midway raises an error** (#313): `Analytics.fetch_report_rows` now
+  raises `AlmaAPIError` when a later page comes without report content, or a page says "not
+  finished" without a token to continue. The message says how many pages and rows had arrived.
+  Before, the rows so far were returned as if the report were complete. An empty finished report
+  and a report cut by `max_rows` behave as before.
+
 - **The duplicate-invoice check stops when it cannot check** (#245):
   `Acquisitions.check_pol_invoiced` now raises `AlmaAPIError` when the invoice search, or reading
   the lines of an invoice it found, fails. Before, it returned `is_invoiced: False` with a

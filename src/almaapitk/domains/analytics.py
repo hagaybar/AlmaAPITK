@@ -211,7 +211,10 @@ class Analytics:
             AlmaAnalyticsStalledError: If the report stops making progress
                 or ``max_pages`` is exceeded
             AlmaOperationCancelled: If ``should_stop`` returned True
-            AlmaAPIError: If the API request fails
+            AlmaAPIError: If the API request fails, or the report breaks off
+                before its end (a later page without report content, or an
+                unfinished page without a token to continue). Partial rows
+                are never returned as a complete report (issue #313).
         """
         if not report_path:
             raise AlmaValidationError("report_path is required")
@@ -274,6 +277,11 @@ class Analytics:
                 report_path, limit, resumption_token
             )
             if not got_xml:
+                if pages:
+                    raise self._interrupted_error(
+                        report_path, "a page came without report content",
+                        pages, len(all_rows),
+                    )
                 break
             pages += 1
             all_rows.extend(rows)
@@ -286,9 +294,16 @@ class Analytics:
                 except Exception:
                     self.logger.warning("progress_callback raised; continuing fetch", exc_info=True)
 
-            # Break if no more pages
-            if not resumption_token or is_finished:
+            if is_finished:
                 break
+
+            if not resumption_token:
+                if max_rows is not None and len(all_rows) >= max_rows:
+                    break
+                raise self._interrupted_error(
+                    report_path, "Alma says it is not finished but sent no token to continue",
+                    pages, len(all_rows),
+                )
 
             if rows:
                 empty_pages = 0
@@ -319,6 +334,17 @@ class Analytics:
 
         self.logger.info(f"Total rows fetched: {len(all_rows)}")
         return all_rows
+
+    def _interrupted_error(
+        self, report_path: str, reason: str, pages: int, rows: int
+    ) -> AlmaAPIError:
+        """Log and build the error for a report that broke off (issue #313)."""
+        message = (
+            f"Analytics report {report_path!r} broke off before its end: {reason}; "
+            f"{pages} pages and {rows} rows had arrived"
+        )
+        self.logger.error(message)
+        return AlmaAPIError(message)
 
     def _fetch_rows_page(
         self, report_path: str, limit: int, resumption_token: Optional[str]

@@ -52,6 +52,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Changed
 
+- **The duplicate-invoice check reads long invoices to the end** (#320):
+  `Acquisitions.check_pol_invoiced` now reads every line of every matching invoice. Before, it read
+  only the first 100 lines of an invoice and the first 100 matching invoices, so an order line
+  further down was reported as not invoiced. Invoices with up to 100 lines cost no extra request.
+  `get_invoice_lines` is unchanged.
+
 - **A report that breaks off midway raises an error** (#313): `Analytics.fetch_report_rows` now
   raises `AlmaAPIError` when a later page comes without report content, or a page says "not
   finished" without a token to continue. The message says how many pages and rows had arrived.

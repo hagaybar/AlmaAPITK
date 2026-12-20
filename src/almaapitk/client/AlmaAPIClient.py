@@ -5,6 +5,7 @@ This is designed to be 'pluggable' - other classes will use this as their founda
 """
 import os
 import sys
+import traceback
 import requests
 import urllib3.exceptions
 import json
@@ -68,8 +69,35 @@ ANALYTICS_RETRY_STATUS_FORCELIST = (429, 502, 503, 504)
 DEFAULT_RETRY_AFTER_MAX = 120
 
 
+# urllib3's functions that set up a connection (TLS handshake, proxy tunnel)
+# before any of the request is written to it.
+_CONNECTION_SETUP_FUNCTIONS = frozenset({"_validate_conn", "_prepare_proxy"})
+
+
+def _failed_before_sending(error: Exception) -> bool:
+    """Tell whether a urllib3 error arose while setting up the connection.
+
+    urllib3 reports a failed TLS handshake and a TLS error on the answer as
+    the same ``SSLError``, so the traceback of the original error is checked
+    for a connection-setup function. If urllib3 ever renames those, the
+    answer is ``False``: the request counts as sent and is not repeated.
+    """
+    if isinstance(error, urllib3.exceptions.ProxyError):
+        error = error.original_error
+    if isinstance(error, urllib3.exceptions.SSLError) and error.args:
+        error = error.args[0]
+    return any(
+        frame.f_code.co_name in _CONNECTION_SETUP_FUNCTIONS
+        for frame, _ in traceback.walk_tb(getattr(error, "__traceback__", None))
+    )
+
+
 class _BoundedRetry(Retry):
-    """``Retry`` that caps how long a ``Retry-After`` header can make us wait.
+    """``Retry`` with two limits urllib3 lacks.
+
+    It caps how long a ``Retry-After`` header can make us wait, and it never
+    repeats a request whose method is not in ``allowed_methods`` once that
+    request may have reached the server (issue #323).
 
     Implemented as a subclass rather than urllib3's own ``retry_after_max``
     argument, which only exists in recent urllib3 releases. ``new()`` is
@@ -91,6 +119,24 @@ class _BoundedRetry(Retry):
         if seconds is None:
             return None
         return min(seconds, self.retry_after_max)
+
+    def increment(self, method: Optional[str] = None, url: Optional[str] = None,
+                  response: Any = None, error: Optional[Exception] = None,
+                  _pool: Any = None, _stacktrace: Any = None) -> "_BoundedRetry":
+        """Re-raise ``error`` instead of repeating a non-retryable method.
+
+        urllib3 checks ``allowed_methods`` for read errors and retried
+        statuses, but not for its "other" errors (``SSLError``,
+        ``ProxyError``), which can also strike after the request was sent.
+        """
+        if (
+            error is not None
+            and not (method and self._is_method_retryable(method))
+            and not self._is_connection_error(error)
+            and not _failed_before_sending(error)
+        ):
+            raise error.with_traceback(_stacktrace)
+        return super().increment(method, url, response, error, _pool, _stacktrace)
 
 
 # Mapping of Alma hosting regions to their public API base URLs.

@@ -38,6 +38,8 @@ def _data_fields(record) -> list:
 
 
 def test_two_fields_changed_in_one_save():
+    if os.environ.get("ALMA_PROD_API_KEY"):
+        pytest.fail("R8: ALMA_PROD_API_KEY is set; run `unset ALMA_PROD_API_KEY` and retry")
     if not os.environ.get("ALMA_SB_API_KEY"):
         pytest.skip("ALMA_SB_API_KEY not set; live SANDBOX credentials required")
 

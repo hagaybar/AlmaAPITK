@@ -261,6 +261,10 @@ def _pymarc_record_to_spec(record: Any) -> Dict[str, Any]:
 
     Returns:
         A spec dict suitable for :func:`build_alma_bib_xml`.
+
+    Raises:
+        AlmaValidationError: If a data field has one, or more than two,
+            indicators.
     """
     spec: Dict[str, Any] = {"leader": str(record.leader), "fields": []}
 
@@ -272,7 +276,13 @@ def _pymarc_record_to_spec(record: Any) -> Dict[str, Any]:
         indicators = getattr(field, "indicators", None)
         if indicators is not None:
             # pymarc 5.0/5.1 give an empty list for a field created without any.
-            ind1, ind2 = indicators if len(indicators) == 2 else (" ", " ")
+            indicators = list(indicators) or [" ", " "]
+            if len(indicators) != 2:
+                raise AlmaValidationError(
+                    f"field {field.tag} must have exactly 2 indicators, "
+                    f"got {len(indicators)}"
+                )
+            ind1, ind2 = indicators
         else:  # pragma: no cover - very old pymarc fallback
             ind1 = getattr(field, "indicator1", " ")
             ind2 = getattr(field, "indicator2", " ")

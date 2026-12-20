@@ -119,6 +119,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Fixed
 
+- **A create is no longer sent again when the connection breaks on the answer** (#323). After a
+  TLS error, or a proxy dropping the connection, while Alma's answer was coming back, a POST was
+  repeated up to three times and could create duplicates. It is now sent once and the error is
+  raised. GET, PUT and DELETE are still retried, and so is a POST whose connection was never
+  made. A caller's own `retry=` object is used as given.
+
 - **`ResourceSharing.create_lending_request`** (#242, #243): `mms_id` and `requested_media` are
   sent as plain strings, as the lending-request schema defines them (they were wrapped in
   `{"value": ...}`). `title` is optional when `mms_id` is given; without `mms_id`, `title` and

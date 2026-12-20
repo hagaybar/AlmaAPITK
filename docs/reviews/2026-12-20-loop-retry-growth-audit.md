@@ -14,11 +14,12 @@ documentation, by the owner's decision.
 
 - **Nothing in the library runs on its own.** It has no scheduler, no state file, no lock and no
   temporary files. Every loop below runs only while a caller's job runs.
-- **Retries of a single call are bounded.** At most 4 attempts, 60 seconds each by default, and at
-  most 120 seconds for each wait Alma asks for. The retry policy does not resend a POST, except
-  when the connection was never made.
+- **By default, retries of a single call are bounded.** At most 4 attempts of 60 seconds each, and
+  at most 120 seconds for each wait Alma asks for. The default policy does not resend a POST, except
+  when the connection was never made. A caller who passes their own `retry=` object replaces all of
+  these limits (see the notes below).
 - **Redirects are separate from retries.** The client follows up to 30 redirects per call, and each
-  hop gets its own 4 attempts. On a 307 or 308 answer, a POST is sent again with its body (see the
+  hop gets its own set of attempts. On a 307 or 308 answer, a POST is sent again with its body (see the
   notes below).
 - **The weak spots are the loops around those calls.** Three trust the server to say when to stop,
   and the batch methods carry on when nothing can succeed any more.
@@ -43,7 +44,7 @@ trusted even when Alma's list does not match the set's count (#250).
 
 ## Noted, no follow-up
 
-All low risk.
+All low risk in normal use.
 
 - **Dated log folders are never cleaned.** File logging creates one folder per day, with up to
   110 MB per area, and nothing deletes old ones. It is off by default and the client offers no
@@ -55,9 +56,17 @@ All low risk.
   PUT or DELETE at the new address, with the same body. If the first address had already acted on
   it, the write is repeated. *Reproduced:* one `post()` call sent the same body twice. Low because
   a server normally redirects instead of acting, and Alma is not known to redirect these calls.
-- **A caller's own `retry=` object** does not get the 120-second cap on waits. With the locked
-  urllib3 (2.5.0) there is no cap at all: the call sleeps for as long as `Retry-After` says. Newer
-  urllib3 releases have a cap of their own.
+- **A caller's own `retry=` object has no safety net.** The client uses it exactly as given, so none
+  of the default limits apply:
+  - *Count and repeated writes.* `Retry(total=None, allowed_methods=None, status_forcelist=[503])`
+    retries forever, POST included. If Alma acted on the request before answering 503, every retry
+    can create another record. *Reproduced:* one `post()` call sent the same request 501 times, and
+    stopped only because the fake server then answered 200.
+  - *Waits.* The 120-second cap is gone. With the locked urllib3 (2.5.0) there is no cap at all: the
+    call sleeps for as long as `Retry-After` says. Newer urllib3 releases have a cap of their own.
+
+  The consequence is severe, but it takes a deliberate, unusual setting. Anyone passing `retry=`
+  should set `total` and leave POST out of `allowed_methods`.
 - **A retried DELETE** can report "not found" although the first attempt worked.
 - **`reconcile=True` without a fixed marker** cannot recognise a request made by an earlier run.
   The docstring says so; scheduled jobs should pass `reconcile_marker`.
@@ -74,8 +83,9 @@ All low risk.
 - **Failure without state change.** The library keeps no state, so it never retries across runs.
   That is the caller's job. Within a run, see finding 5.
 - **Unbounded loops and retries.**
-  - Single calls: retries are bounded by count and by time per attempt; redirects by count (30).
-    With a caller's own `retry=` object, the waits are not bounded.
+  - Single calls: by default, retries are bounded by count and by time per attempt; redirects by
+    count (30). With a caller's own `retry=` object, neither the count nor the waits are guaranteed
+    to be bounded.
   - `fetch_report_rows`: the caller can cancel it (`should_stop`); progress is checked only for
     empty pages (findings 1 and 2).
   - `iter_paged`: bounded by `max_records` if the caller sets it; no progress check (findings 3
@@ -92,8 +102,8 @@ All low risk.
   the pace limit is per client, so together they can exceed the institution's limit.
 - **Validation that comes too late.** Finding 7. Report limits, page sizes and user IDs are checked
   before the first call.
-- **Repeated side effects.** The retry policy does not resend a POST, but a 307 or 308 redirect does (see the
-  notes above). Other risks are in findings 3, 7 and 8. PUT is retried, and sends the same full
+- **Repeated side effects.** The default retry policy does not resend a POST. A 307 or 308 redirect does,
+  and a caller's own `retry=` object can do so without end (see the notes above). Other risks are in findings 3, 7 and 8. PUT is retried, and sends the same full
   record again.
 - **Swallowed errors.** Findings 1, 4, 5 and 6, and #245.
 - **Upstream and downstream effects.** The shared daily quota is the main one (findings 2, 3, 5

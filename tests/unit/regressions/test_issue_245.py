@@ -112,11 +112,11 @@ def test_completed_search_with_a_matching_line_still_says_invoiced():
 # --- create_invoice_with_lines(check_duplicates=True) ------------------------
 
 
-def test_workflow_stops_before_adding_lines_when_a_pol_cannot_be_checked():
+def test_workflow_creates_nothing_when_a_pol_cannot_be_checked():
     acq = _acq({SEARCH: requests.exceptions.ReadTimeout("timed out")})
     acq.client.post.return_value = _response({"id": "INV-NEW"})
 
-    with pytest.raises(AlmaAPIError, match=POL_ID) as excinfo:
+    with pytest.raises(AlmaAPIError, match=POL_ID):
         acq.create_invoice_with_lines(
             invoice_number="N-NEW",
             invoice_date="2026-01-01",
@@ -125,7 +125,5 @@ def test_workflow_stops_before_adding_lines_when_a_pol_cannot_be_checked():
             check_duplicates=True,
         )
 
-    assert "INV-NEW" in str(excinfo.value)
-    # Only the invoice itself was posted: no line, no approval, no payment.
-    posted = [call.args[0].rstrip("/") for call in acq.client.post.call_args_list]
-    assert posted == [SEARCH]
+    # Issue #319: the check runs before the invoice is created.
+    acq.client.post.assert_not_called()

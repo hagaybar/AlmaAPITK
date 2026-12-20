@@ -62,9 +62,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
   `Acquisitions.check_pol_invoiced` now raises `AlmaAPIError` when the invoice search, or reading
   the lines of an invoice it found, fails. Before, it returned `is_invoiced: False` with a
   `search_error` key, so "could not check" read as "not invoiced"; the `search_error` key is gone.
-  `create_invoice_with_lines(check_duplicates=True)` now stops with `AlmaAPIError` when a POL cannot
-  be checked, instead of carrying on; nothing is created (#319). **Callers that relied on the old
-  result must handle the error.**
+  `create_invoice_with_lines(check_duplicates=True)` now stops with `AlmaAPIError` before adding any
+  line when a POL cannot be checked, instead of carrying on; the invoice it already created stays in
+  Alma without lines and its ID is in the error. **Callers that relied on the old result must handle
+  the error.**
 
 - **`Users.list_user_attachments` docstring flags its undocumented endpoint** (#175): the
   collection `GET /almaws/v1/users/{user_id}/attachments` is not in the public swagger (only
@@ -127,7 +128,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 - **The duplicate-invoice check runs before the invoice is created** (#319):
   `Acquisitions.create_invoice_with_lines(check_duplicates=True)` used to create the invoice and
   only then check the POLs, so each refusal left an empty invoice in Alma that the API cannot
-  delete. Now a refusal creates nothing. When the invoice was created but none of its lines could
+  delete. Now a refusal creates nothing, and neither does a check that cannot be completed (this
+  replaces what the #245 entry above says about the invoice staying in Alma). When the invoice was created but none of its lines could
   be added, the `AlmaAPIError` names the invoice ID. Without `check_duplicates` the steps are
   unchanged.
 

@@ -61,6 +61,21 @@ The codes are typed only on that endpoint; elsewhere they stay a plain `AlmaAPIE
 | `Acquisitions` | class | POL operations, invoicing, item receiving |
 | `ResourceSharing` | class | Lending/borrowing via Partners API |
 
+### Area accessors on the client (issue #15)
+
+| Accessor | Same as |
+|----------|---------|
+| `client.acq` | `Acquisitions(client)` |
+| `client.bibs` | `BibliographicRecords(client)` |
+| `client.users` | `Users(client)` |
+| `client.analytics` | `Analytics(client)` |
+| `client.conf` | `Configuration(client)` |
+
+Each accessor creates the object on first use and returns the same one afterwards, per client
+instance. A successful `switch_environment()` drops them, so the next access gives a new object
+for the new environment. `Admin` and `ResourceSharing` have no accessor. Creating the classes
+directly stays fully supported.
+
 ### Utilities
 
 | Symbol | Type | Description |

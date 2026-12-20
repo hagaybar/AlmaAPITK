@@ -8,13 +8,21 @@ import sys
 import requests
 import urllib3.exceptions
 import json
-from typing import Optional, Dict, Any, Iterator, Tuple
+from functools import cached_property
+from typing import Optional, Dict, Any, Iterator, Tuple, TYPE_CHECKING
 import time
 from collections import deque
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from almaapitk.alma_logging import get_logger
 from almaapitk.redaction import masked_exception, redact_text
+
+if TYPE_CHECKING:
+    from almaapitk.domains.acquisition import Acquisitions
+    from almaapitk.domains.analytics import Analytics
+    from almaapitk.domains.bibs import BibliographicRecords
+    from almaapitk.domains.configuration import Configuration
+    from almaapitk.domains.users import Users
 
 # Clock and sleep used by the pace limit (issue #8). Module-level aliases so
 # tests can patch them without touching ``time`` globally.
@@ -662,6 +670,8 @@ class AlmaAPIClient:
     - Authentication handling
     - Connection testing
     - Foundation for pluggable domain-specific classes
+    - Direct access to the main areas: ``client.acq``, ``client.bibs``,
+      ``client.users``, ``client.analytics`` and ``client.conf``
     
     This class is designed to be inherited or composed by specific domain classes
     (BiblioGraphicRecords, Users, Admin, etc.)
@@ -1807,6 +1817,10 @@ class AlmaAPIClient:
     def switch_environment(self, new_environment: str) -> None:
         """Switch between SANDBOX and PRODUCTION environments.
 
+        The area accessors (``client.users``, ...) give new objects after a
+        switch, because an area object keeps the environment it was created
+        in for its log entries. Don't keep using one saved before it.
+
         Args:
             new_environment: ``'SANDBOX'`` or ``'PRODUCTION'``.
 
@@ -1850,6 +1864,8 @@ class AlmaAPIClient:
             # forward (issue #3).
             if hasattr(self, '_session') and self._session is not None:
                 self._session.headers.update(self.default_headers)
+            for name in self._AREA_ACCESSORS:
+                self.__dict__.pop(name, None)
             self.logger.info(f"Switched from {old_env} to {self.environment}")
         except Exception as e:
             # Revert to old environment if switch fails
@@ -1867,6 +1883,65 @@ class AlmaAPIClient:
     def get_base_url(self) -> str:
         """Get base URL."""
         return self.base_url
+
+    # -------------------------------------------------------------------------
+    # Area accessors (issue #15): ``client.users.get_user(...)`` instead of
+    # ``Users(client).get_user(...)``. Each object is created on first use and
+    # kept on this client. Domain modules import this one, so they are imported
+    # inside the accessors. A new accessor must also go in ``_AREA_ACCESSORS``.
+    # -------------------------------------------------------------------------
+
+    _AREA_ACCESSORS = ("acq", "bibs", "users", "analytics", "conf")
+
+    @cached_property
+    def acq(self) -> "Acquisitions":
+        """Acquisitions (POLs, invoices, receiving), same as ``Acquisitions(client)``.
+
+        Example:
+            ``client.acq.get_invoice("<invoice_id>")``
+        """
+        from almaapitk.domains.acquisition import Acquisitions
+        return Acquisitions(self)
+
+    @cached_property
+    def bibs(self) -> "BibliographicRecords":
+        """Bibliographic records, holdings and items, same as ``BibliographicRecords(client)``.
+
+        Example:
+            ``client.bibs.get_record("<mms_id>")``
+        """
+        from almaapitk.domains.bibs import BibliographicRecords
+        return BibliographicRecords(self)
+
+    @cached_property
+    def users(self) -> "Users":
+        """Users, loans, requests and fees, same as ``Users(client)``.
+
+        Example:
+            ``client.users.get_user("<user_primary_id>")``
+        """
+        from almaapitk.domains.users import Users
+        return Users(self)
+
+    @cached_property
+    def analytics(self) -> "Analytics":
+        """Analytics reports, same as ``Analytics(client)``.
+
+        Example:
+            ``client.analytics.get_report_headers("/shared/<report_path>")``
+        """
+        from almaapitk.domains.analytics import Analytics
+        return Analytics(self)
+
+    @cached_property
+    def conf(self) -> "Configuration":
+        """Configuration (libraries, locations, code tables), same as ``Configuration(client)``.
+
+        Example:
+            ``client.conf.list_libraries()``
+        """
+        from almaapitk.domains.configuration import Configuration
+        return Configuration(self)
 
     # -------------------------------------------------------------------------
     # Context-manager / close support (issue #13)

@@ -71,22 +71,32 @@ except AlmaAPIError as e:
 ### Using Domain Classes
 
 ```python
-from almaapitk import AlmaAPIClient, Acquisitions, Users
+from almaapitk import AlmaAPIClient
 
 client = AlmaAPIClient('SANDBOX')
 
 # Acquisitions operations
-acq = Acquisitions(client)
-# Note: Acquisitions.get_pol returns a plain dict directly
-pol = acq.get_pol("POL-12345")
+# Note: get_pol returns a plain dict directly
+pol = client.acq.get_pol("POL-12345")
 print(f"POL Status: {pol['status']['value']}")
 
 # User operations
 # Note: get_user takes a primary ID (NOT email) and returns an AlmaResponse
-users = Users(client)
-user_response = users.get_user("PRIMARY_ID_12345")
+user_response = client.users.get_user("PRIMARY_ID_12345")
 user_data = user_response.json()
 print(f"User: {user_data['full_name']}")
+```
+
+The client reaches five areas directly: `client.acq`, `client.bibs`, `client.users`,
+`client.analytics` and `client.conf`. Creating the class yourself works the same, and is
+how you reach `Admin` and `ResourceSharing`:
+
+```python
+from almaapitk import AlmaAPIClient, Users
+
+client = AlmaAPIClient('SANDBOX')
+users = Users(client)
+user_response = users.get_user("PRIMARY_ID_12345")
 ```
 
 ### Working with Bibliographic Records

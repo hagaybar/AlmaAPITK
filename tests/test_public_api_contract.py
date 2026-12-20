@@ -436,6 +436,15 @@ class TestMigrationReadiness(unittest.TestCase):
         self.assertEqual(param.kind, inspect.Parameter.KEYWORD_ONLY)
         self.assertIsNone(param.default)
 
+    def test_client_area_accessors_exist(self):
+        """AlmaAPIClient reaches the agreed areas directly (issue #15)."""
+        from almaapitk import AlmaAPIClient
+        for name in ('acq', 'bibs', 'users', 'analytics', 'conf'):
+            self.assertTrue(
+                hasattr(AlmaAPIClient, name),
+                f"Expected accessor 'client.{name}' on AlmaAPIClient",
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

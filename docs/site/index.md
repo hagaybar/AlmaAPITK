@@ -19,12 +19,11 @@ pip install almaapitk
 ## Quick example
 
 ```python
-from almaapitk import AlmaAPIClient, Users
+from almaapitk import AlmaAPIClient
 
 client = AlmaAPIClient("SANDBOX")          # reads ALMA_SB_API_KEY
-users = Users(client)
 
-user = users.get_user("<user_primary_id>")
+user = client.users.get_user("<user_primary_id>")
 print(user.data["first_name"])
 ```
 

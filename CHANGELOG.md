@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Added
 
+- **Reach the main areas straight from the client** (#15): `client.acq`, `client.bibs`,
+  `client.users`, `client.analytics` and `client.conf` give the `Acquisitions`,
+  `BibliographicRecords`, `Users`, `Analytics` and `Configuration` objects without importing
+  them. Each is created on first use and kept for that client; `switch_environment()` starts
+  fresh ones. `Acquisitions(client)` and the other classes work as before.
+
 - **Type hints visible to editors and type checkers** (#300): the package now ships an empty
   `py.typed` marker (PEP 561), so mypy, pyright and IDEs use the library's inline type hints.
   A unit test checks that the built wheel contains it.

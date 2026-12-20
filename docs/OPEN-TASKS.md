@@ -15,7 +15,7 @@ Last updated: 2026-12-20 (audit line only)
 - #242 (create_lending_request wraps mms_id/requested_media wrongly) — R10 fix, can do alone
 - #248 (docs follow-up: examples, py.typed, contributor notes, Lab guide) — can do alone
 - #230 (Alma Lab) — phase 2 design: owner decides hypothesis-first vs. annotate-after
-- #313 to #320 (traps found by the loop and retry audit, #232) — start with #313 (partial report passes as complete); list in `docs/reviews/2026-12-20-loop-retry-growth-audit.md`
+- #313 to #320 and #323 (traps found by the loop and retry audit, #232) — start with #313 (partial report passes as complete); list in `docs/reviews/2026-12-20-loop-retry-growth-audit.md`
 - Backlog: api-coverage and enhancement issues — see labels; no action now
 
 ## Other

@@ -15,8 +15,9 @@ documentation, by the owner's decision.
 - **Nothing in the library runs on its own.** It has no scheduler, no state file, no lock and no
   temporary files. Every loop below runs only while a caller's job runs.
 - **By default, retries of a single call are bounded.** At most 4 attempts of 60 seconds each, and
-  at most 120 seconds for each wait Alma asks for. The default policy does not resend a POST, except
-  when the connection was never made. A caller who passes their own `retry=` object replaces all of
+  at most 120 seconds for each wait Alma asks for. The default policy does not resend a POST after
+  a timeout or an error status. It does when the connection was never made, which is harmless, and
+  when the secure connection breaks while the answer is coming back, which is not (finding 9). A caller who passes their own `retry=` object replaces all of
   these limits (see the notes below).
 - **Redirects are separate from retries.** The client follows up to 30 redirects per call, and each
   hop gets its own set of attempts. On a 307 or 308 answer, a POST is sent again with its body (see the
@@ -34,9 +35,10 @@ documentation, by the owner's decision.
 | 3 | `AlmaAPIClient.iter_paged`, also used by the borrowing-request lookup (`reconcile=True`) | The endpoint ignores `offset` | No total reported: endless walk. Total reported: it ends, but hands out duplicates, so a caller may repeat its writes. *Reproduced.* | As finding 2 | Medium | #315 |
 | 4 | `AlmaAPIClient.iter_paged` | Page size above the endpoint's cap, an empty page midway, or a mistyped record key | Records are skipped and nothing is logged. *Reproduced:* 200 of 1,000 returned | Every run | Medium | #316 |
 | 5 | `Users.process_users_batch`, `Users.bulk_update_emails`, `Admin.list_sets(include_member_counts=True)` | Rejected key, used-up quota, or Alma not answering | Every remaining item is still tried. *Reproduced:* 40 users made 160 requests on a 429 or 503 | Up to 4 requests and about 4 minutes per item: about 3 days for 1,000 people | Medium | #317 |
-| 6 | Retries under every call | Alma answers 429 or 5xx, or times out | Retries are not logged at any level, and the pace limit counts 4 requests as 1. *Reproduced.* | Up to 4 times the expected requests | Medium | #318 |
+| 6 | Retries under every call | Alma answers 429 or 5xx, or times out | The library's own log never mentions a retry, and the pace limit counts 4 requests as 1. *Reproduced.* urllib3 does log them, under its own logger names: timeouts and broken connections at WARNING, retried statuses (429, 5xx) only at DEBUG | Up to 4 times the expected requests | Medium | #318 |
 | 7 | `Acquisitions.create_invoice_with_lines(check_duplicates=True)` | An order line is already invoiced | The invoice is created before the check, so each refusal leaves an empty invoice, and the error does not name it. *Reproduced.* | One invoice per attempt | Medium | #319 |
 | 8 | `Acquisitions.check_pol_invoiced` | The order line is past line 100 of its invoice | The answer is "not invoiced", so it may be invoiced twice. *Reproduced.* | Per long invoice | Medium | #320 |
+| 9 | Retries under every POST | The secure (TLS) connection breaks while the answer is coming back | urllib3 2.5.0 retries this kind of error without checking the method, so a create that Alma already handled is sent again. *Reproduced:* one `post()` call was received 4 times | Up to 4 copies per call | Medium: duplicate writes, but a rare failure | #323 |
 
 Each follow-up issue carries a test that fails today. Two related problems were already filed:
 the duplicate check answers "not invoiced" when the search itself fails (#245), and set members are
@@ -102,13 +104,15 @@ All low risk in normal use.
   the pace limit is per client, so together they can exceed the institution's limit.
 - **Validation that comes too late.** Finding 7. Report limits, page sizes and user IDs are checked
   before the first call.
-- **Repeated side effects.** The default retry policy does not resend a POST. A 307 or 308 redirect does,
-  and a caller's own `retry=` object can do so without end (see the notes above). Other risks are in findings 3, 7 and 8. PUT is retried, and sends the same full
-  record again.
+- **Repeated side effects.** By default a POST is not resent after a timeout or an error status, but
+  it is after a broken secure connection (finding 9) and on a 307 or 308 redirect. A caller's own
+  `retry=` object can resend it without end (see the notes above). Other risks are in findings 3, 7
+  and 8. PUT is retried, and sends the same full record again.
 - **Swallowed errors.** Findings 1, 4, 5 and 6, and #245.
 - **Upstream and downstream effects.** The shared daily quota is the main one (findings 2, 3, 5
   and 6), then wrong writes from partial or repeated lists (findings 1, 3 and 8).
-- **Failure visibility.** Findings 1, 4 and 6 leave no trace today. Findings 2 and 3 show up only as
+- **Failure visibility.** Findings 1 and 4 leave no trace today. Findings 6 and 9 show up
+  only in urllib3's own log, not in the library's. Findings 2 and 3 show up only as
   a job that never ends. Finding 5 logs an error per item.
 
 ## What was checked

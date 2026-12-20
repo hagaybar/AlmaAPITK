@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Added
 
+- **Edit several MARC fields in one save** (#19): `BibliographicRecords.get_record_marc(mms_id)`
+  returns the bib as a `pymarc.Record`, and `update_record_marc(mms_id, record)` saves it back in
+  one call, with the same options as `update_record`. This is now the recommended way to change
+  MARC fields; `update_marc_field` and the other helpers are unchanged. Needs the existing
+  `almaapitk[pymarc]` extra; without it both methods raise `ImportError`.
+
 - **Reach the main areas straight from the client** (#15): `client.acq`, `client.bibs`,
   `client.users`, `client.analytics` and `client.conf` give the `Acquisitions`,
   `BibliographicRecords`, `Users`, `Analytics` and `Configuration` objects without importing

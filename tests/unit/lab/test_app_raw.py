@@ -86,7 +86,7 @@ def test_raw_branch_after_domains_with_areas_and_custom(make_app):
         bibs = next(c for c in raw.children if str(c.label).startswith("Bibs ("))
         bib = next(n for n in bibs.children if isinstance(n.data, Endpoint)
                    and n.data.key == "GET /almaws/v1/bibs/{mms_id}")
-        assert "→ BibliographicRecords." in str(bib.label) and "+2" in str(bib.label)
+        assert "→ BibliographicRecords." in str(bib.label) and "+3" in str(bib.label)
     _run(make_app(), scenario)
 
 

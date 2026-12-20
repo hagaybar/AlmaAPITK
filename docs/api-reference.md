@@ -1227,6 +1227,26 @@ def update_record(
 
 Update an existing bibliographic record.
 
+##### get_record_marc() and update_record_marc()
+
+```python
+def get_record_marc(self, mms_id: str) -> pymarc.Record
+
+def update_record_marc(
+    self,
+    mms_id: str,
+    record: pymarc.Record,
+    validate: bool = True,
+    override_warning: bool = True,
+    override_lock: bool = True,
+    stale_version_check: bool = False
+) -> AlmaResponse
+```
+
+The recommended way to change MARC fields: fetch as a `pymarc.Record`, edit any number of
+fields, save once. Requires `pip install almaapitk[pymarc]` (`ImportError` without it). The
+saved record replaces the bib's MARC.
+
 ##### Holdings Methods
 
 | Method | Description |

@@ -1051,7 +1051,7 @@ class AlmaAPIClient:
         # HTTPS-only -- a misconfigured base URL or a future on-prem
         # variant should still benefit from the same retry policy.
         retry_policy = (
-            self._retry_override
+            self._isolate_retry_override(self._retry_override)
             if self._retry_override is not None
             else self._build_retry(self._max_retries, self._backoff_factor)
         )
@@ -1072,6 +1072,22 @@ class AlmaAPIClient:
                 self._build_url(ANALYTICS_ENDPOINT_PREFIX),
                 HTTPAdapter(max_retries=analytics_retry),
             )
+
+    @staticmethod
+    def _isolate_retry_override(retry_policy: Retry) -> Retry:
+        """Return a caller's ``retry=`` policy, cut loose from other clients.
+
+        A ``_BoundedRetry`` taken from another client's adapter carries that
+        client's log and pace hooks (issue #318). It is copied with the hooks
+        cleared, leaving the original alone, so this client's retries never
+        log or count on the other client. Any other policy is used as given.
+        """
+        if not isinstance(retry_policy, _BoundedRetry):
+            return retry_policy
+        isolated = retry_policy.new()
+        isolated.on_retry = None
+        isolated.before_retry = None
+        return isolated
 
     def _attach_retry_hooks(self, retry_policy: Retry) -> None:
         """Make the library's own retries visible and paced (issue #318).

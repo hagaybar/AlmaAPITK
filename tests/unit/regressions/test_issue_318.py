@@ -130,3 +130,21 @@ def test_shared_policy_keeps_reporting_to_its_own_client(flaky_server):
     assert len(first._request_times) == 4
     assert second.logger.warning.call_count == 0
     assert len(second._request_times) == 0
+
+
+def test_shared_policy_does_not_report_second_clients_retries_to_first(flaky_server):
+    """Retries the second client makes through a policy taken from the first
+    must not log or count on the first, and the original stays unchanged."""
+    host, handler = flaky_server
+    first = _client(host, rate_limit=1000)
+    shared = first._session.get_adapter(host + "/").max_retries
+    hooks_before = (shared.on_retry, shared.before_retry)
+    second = _client(host, retry=shared, rate_limit=1000)
+
+    response = second.get("almaws/v1/conf/libraries")
+
+    assert response.status_code == 200
+    assert handler.calls == 4
+    assert first.logger.warning.call_count == 0
+    assert len(first._request_times) == 0
+    assert (shared.on_retry, shared.before_retry) == hooks_before

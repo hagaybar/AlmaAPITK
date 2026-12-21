@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
   before the reported `total_record_count` after some records, a WARNING gives both numbers
   and the endpoint, and the records are returned. When no record came at all although the
   total is above zero (for example a mistyped `record_key`), `AlmaAPIError` is raised.
-  Normal walks make the same requests as before.
+  Normal walks make the same requests as before. Limit: on a list that reports no total, a
+  short page still ends the walk, so keep `page_size` at or below such an endpoint's cap.
 
 ## [0.8.0] — 2026-12-21
 

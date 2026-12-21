@@ -1721,6 +1721,12 @@ class AlmaAPIClient:
                 per-endpoint cap). Some Alma endpoints cap below this;
                 callers walking those should pass an explicit
                 ``page_size`` matching the endpoint's documented limit.
+                When the endpoint reports a ``total_record_count``, a
+                page shorter than asked does not end the walk (#316).
+                When it reports none, a short page still ends the walk,
+                so a ``page_size`` above such an endpoint's per-page cap
+                can miss records without a warning (owner decision on
+                PR #331: no extra request per walk).
             record_key: Top-level key in the response body under which
                 the record array lives (e.g., ``'invoice'``,
                 ``'pol'``, ``'user'``, ``'bib'``). When ``None`` (the

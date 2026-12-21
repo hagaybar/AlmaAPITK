@@ -1,10 +1,10 @@
 ---
-description: "AlmaAPITK, a Python client library for the Ex Libris Alma REST APIs: what it covers, how to install it and where to start."
+description: "AlmaAPITK is a Python client library (SDK) for the Ex Libris Alma REST APIs: bibliographic records and MARC, holdings and items, users, acquisitions, resource sharing, configuration and Alma Analytics."
 ---
 
 # AlmaAPITK
 
-**A Python toolkit for the Ex Libris Alma ILS REST API.**
+**AlmaAPITK is a Python client library (SDK) for the Ex Libris Alma REST APIs: bibliographic records and MARC, holdings and items, users, acquisitions, resource sharing, configuration and Alma Analytics.**
 
 AlmaAPITK gives you a clean, typed, domain-oriented client for Alma: a single
 `AlmaAPIClient` for transport, focused domain classes for operations, a

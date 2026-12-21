@@ -1,11 +1,33 @@
 # almaapitk
 
-A Python toolkit for interacting with the Ex Libris Alma ILS (Integrated Library System) API.
+AlmaAPITK is a Python client library (SDK) for the Ex Libris Alma REST APIs: bibliographic records and MARC, holdings and items, users, acquisitions, resource sharing, configuration and Alma Analytics.
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 📖 **Documentation:** <https://hagaybar.github.io/AlmaAPITK/> — guides plus a full API reference generated from the source.
+
+## What can I do with it?
+
+| Task | Method | Docs |
+|---|---|---|
+| Read the holdings and items of a record | `BibliographicRecords.get_holdings`, `BibliographicRecords.get_items` | [Bibs](https://hagaybar.github.io/AlmaAPITK/reference/bibs/) |
+| Edit MARC fields with pymarc | `BibliographicRecords.get_record_marc`, `BibliographicRecords.update_record_marc` | [Bibs](https://hagaybar.github.io/AlmaAPITK/reference/bibs/) |
+| Download a large Analytics report (paging handled) | `Analytics.fetch_report_rows` | [Analytics](https://hagaybar.github.io/AlmaAPITK/reference/analytics/) |
+| Look up and update a patron | `Users.get_user`, `Users.update_user` | [Users](https://hagaybar.github.io/AlmaAPITK/reference/users/) |
+| Update many patrons' emails, dry run first | `Users.bulk_update_emails` | [Users](https://hagaybar.github.io/AlmaAPITK/reference/users/) |
+| List a patron's loans | `Users.list_user_loans` | [Users](https://hagaybar.github.io/AlmaAPITK/reference/users/) |
+| Place a borrowing request for a patron | `Users.create_user_rs_request` | [Users](https://hagaybar.github.io/AlmaAPITK/reference/users/) |
+| Create a lending request from a partner | `ResourceSharing.create_lending_request` | [Resource sharing](https://hagaybar.github.io/AlmaAPITK/reference/resource-sharing/) |
+| Build an itemized set and add members | `Admin.create_set`, `Admin.add_members_to_set` | [Sets](https://hagaybar.github.io/AlmaAPITK/reference/admin/) |
+| Check whether an order line is invoiced | `Acquisitions.check_pol_invoiced` | [Acquisitions](https://hagaybar.github.io/AlmaAPITK/reference/acquisitions/) |
+| Create an invoice with its lines | `Acquisitions.create_invoice_with_lines` | [Acquisitions](https://hagaybar.github.io/AlmaAPITK/reference/acquisitions/) |
+| Read libraries, locations and code tables | `Configuration.list_libraries`, `Configuration.list_locations`, `Configuration.get_code_table` | [Configuration](https://hagaybar.github.io/AlmaAPITK/reference/configuration/) |
+| Walk any paged list | `AlmaAPIClient.iter_paged` | [Client](https://hagaybar.github.io/AlmaAPITK/reference/client/) |
+| Run one call over thousands of records, paced | `bulk_call` (`pip install "almaapitk[async]"`) | [Async client](https://hagaybar.github.io/AlmaAPITK/guides/async-client/) |
+| Call an endpoint the library does not wrap | `AlmaAPIClient.raw_request` | [Raw requests](https://hagaybar.github.io/AlmaAPITK/guides/raw-requests/) |
+
+Which Alma endpoints are wrapped, and by which method: [endpoint map](https://hagaybar.github.io/AlmaAPITK/reference/endpoint-map/).
 
 ## Features
 

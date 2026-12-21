@@ -1721,6 +1721,12 @@ class AlmaAPIClient:
                 per-endpoint cap). Some Alma endpoints cap below this;
                 callers walking those should pass an explicit
                 ``page_size`` matching the endpoint's documented limit.
+                When the endpoint reports a ``total_record_count``, a
+                page shorter than asked does not end the walk (#316).
+                When it reports none, a short page still ends the walk,
+                so a ``page_size`` above such an endpoint's per-page cap
+                can miss records without a warning (owner decision on
+                PR #331: no extra request per walk).
             record_key: Top-level key in the response body under which
                 the record array lives (e.g., ``'invoice'``,
                 ``'pol'``, ``'user'``, ``'bib'``). When ``None`` (the
@@ -1740,7 +1746,11 @@ class AlmaAPIClient:
                 is non-positive / non-int, or ``max_records`` is
                 negative / non-int.
             AlmaAPIError: Surfaces verbatim from the underlying
-                ``self.get`` call when a page fetch fails.
+                ``self.get`` call when a page fetch fails. Also raised
+                when ``record_key`` is given, the reported
+                ``total_record_count`` is above zero and no record came
+                at all (e.g. a mistyped ``record_key``). A walk that ends
+                short after some records logs a WARNING instead (#316).
                 Also raised when a page holds the same records as the
                 page before it (an endpoint that ignores ``limit`` /
                 ``offset``, #315); the message names the endpoint and the
@@ -1790,6 +1800,9 @@ class AlmaAPIClient:
         # built by overlaying ``limit``/``offset`` so pagination state
         # cannot leak back into the caller's dict between iterations.
         base_params = dict(params or {})
+        # Last positive total_record_count seen, so a later page that
+        # omits the field cannot hide a short walk (#316).
+        reported_total = 0
 
         while True:
             page_params = {
@@ -1799,7 +1812,9 @@ class AlmaAPIClient:
             }
             body = self.get(endpoint, params=page_params).json()
 
-            if record_key:
+            # ``None`` is the count probe; any string (even "") is a
+            # real key, so a bad one is reported below (#316).
+            if record_key is not None:
                 items = body.get(record_key, []) or []
                 if isinstance(items, dict):
                     # A lone record can arrive as a dict, not a 1-item
@@ -1835,18 +1850,53 @@ class AlmaAPIClient:
                 return
 
             total = body.get("total_record_count", 0) or 0
-            offset += page_size
+            if total > 0:
+                reported_total = total
+            # Advance by the records actually received, not by
+            # ``page_size``: a server that caps a page below the asked
+            # size would otherwise make the walk skip records (#316).
+            offset += len(items)
             # Stop conditions:
-            # 1. The page came back empty.
+            # 1. The page came back empty. Short of a reported total,
+            #    that is reported: an error when nothing came at all
+            #    (e.g. a mistyped ``record_key``), a WARNING otherwise,
+            #    since records can disappear during a long walk (#316).
             # 2. With a reported total_record_count: we've walked past it.
             # 3. Without one (absent or 0): the page came back short.
             #    A full page means there may be more (#173).
             if not items:
+                if record_key is not None and offset < reported_total:
+                    self._report_short_walk(
+                        endpoint, record_key, offset, reported_total
+                    )
                 return
-            if total > 0 and offset >= total:
+            # Use the last reported total, so a later page that omits
+            # it does not end the walk early (#316).
+            if reported_total > 0 and offset >= reported_total:
                 return
-            if total <= 0 and len(items) < page_size:
+            if reported_total <= 0 and len(items) < page_size:
                 return
+
+    def _report_short_walk(
+        self, endpoint: str, record_key: str, received: int, total: int
+    ) -> None:
+        """Report an ``iter_paged`` walk that ended before the total (#316).
+
+        Raises ``AlmaAPIError`` when no record came at all; otherwise logs
+        a WARNING with both numbers and the endpoint.
+        """
+        if received == 0:
+            raise AlmaAPIError(
+                f"Paged walk of {endpoint} returned no records under "
+                f"{record_key!r} although total_record_count is {total}"
+            )
+        self.logger.warning(
+            "Paged walk ended before the reported total",
+            endpoint=endpoint,
+            record_key=record_key,
+            received=received,
+            total_record_count=total,
+        )
 
     def test_connection(self) -> bool:
         """

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Added
 
+- **An async client for many Alma calls at once** (#282): `AsyncAlmaAPIClient` (module
+  `almaapitk.aio`, new optional extra `pip install almaapitk[async]`, which adds aiohttp).
+  `get`, `post`, `put` and `delete` are awaitable and take the same settings (environment,
+  `api_key` or the `ALMA_*_API_KEY` variables, `region`, `host`, `timeout`, `max_retries`,
+  `backoff_factor`) and return the same `AlmaResponse` and typed errors as `AlmaAPIClient`.
+  A GET that gets 429 or a server error is retried, following Alma's `Retry-After` hint when
+  present (capped at 120 seconds), else backing off 1, 2, 4 seconds. Writes are never retried
+  unless the caller passes `retry_writes=True`. `import almaapitk` works without aiohttp.
+  Guide: `docs/site/guides/async-client.md`.
+
 - **Scripts can look up, create, edit and remove resource-sharing partners** (#74):
   `ResourceSharing` gains `list_partners` (status `ACTIVE`/`INACTIVE` and paging only, as Alma
   documents), `get_partner`, `create_partner`, `update_partner` and `delete_partner`, on

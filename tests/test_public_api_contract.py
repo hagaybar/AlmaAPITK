@@ -208,6 +208,15 @@ class TestPublicAPIContract(unittest.TestCase):
             "Expected domain symbol 'Configuration' to be in __all__",
         )
 
+    def test_async_client_importable_and_in_all(self):
+        """AsyncAlmaAPIClient is exported lazily from almaapitk.aio (issue #282)."""
+        import almaapitk
+        from almaapitk import AsyncAlmaAPIClient
+        from almaapitk.aio import AsyncAlmaAPIClient as from_module
+        self.assertIn('AsyncAlmaAPIClient', almaapitk.__all__)
+        self.assertIs(AsyncAlmaAPIClient, from_module)
+        self.assertTrue(callable(AsyncAlmaAPIClient))
+
     @unittest.skip(
         "Electronic is deferred from the public API surface until its "
         "e-collection/e-service/portfolio endpoints land (#67-69). The class "

@@ -25,3 +25,10 @@ The wrapper returned by most calls. Use `.data` / `.json()` for the parsed
 body and `.success` to check the outcome.
 
 ::: almaapitk.client.AlmaAPIClient.AlmaResponse
+
+## AsyncAlmaAPIClient
+
+The async sibling of `AlmaAPIClient`, for many calls at once. Needs
+`pip install almaapitk[async]`. Guide: [Async client](../guides/async-client.md).
+
+::: almaapitk.aio.AsyncAlmaAPIClient

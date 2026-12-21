@@ -76,6 +76,8 @@ NON_DOMAIN_EXPORTS: frozenset[str] = frozenset(
         # Core client + response
         "AlmaAPIClient",
         "AlmaResponse",
+        # Async client (issue #282): documented in its own guide
+        "AsyncAlmaAPIClient",
         # Exception hierarchy (TODO(#118): police these on top-level surfaces
         # once the docs cleanup ticket lands)
         "AlmaAPIError",

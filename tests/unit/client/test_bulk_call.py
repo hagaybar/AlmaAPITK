@@ -480,3 +480,37 @@ def test_redirect_is_not_followed(clock, status):
     assert error.exception.status_code == status
     assert "redirect" in str(error.exception)
     assert len(sent) == 1
+
+
+def test_background_task_does_not_keep_the_run_retry_override(clock):
+    """Codex review on PR #337: a task spawned by an operation keeps a copy
+    of the context; once the run has returned, its POST must not retry."""
+    async def run():
+        client = _client()
+        release = asyncio.Event()
+        outcome = {}
+
+        async def late_post():
+            await release.wait()
+            try:
+                await client.post("almaws/v1/bibs/bib_0", data={})
+            except AlmaServerError as exc:
+                outcome["error"] = exc
+
+        background = []
+
+        async def op(c, n):
+            background.append(asyncio.create_task(late_post()))
+            return n
+
+        with aioresponses() as m:
+            m.post(_bib_url(0), status=503, payload=_error_body("T503"), headers=_JSON)
+            m.post(_bib_url(0), payload={}, headers=_JSON)
+            await bulk_call_async(client, [0], op, retry_writes=True)
+            release.set()  # the run has returned; now the POST goes out
+            await background[0]
+        await client.close()
+        return outcome
+
+    outcome = asyncio.run(run())
+    assert isinstance(outcome.get("error"), AlmaServerError)  # not retried

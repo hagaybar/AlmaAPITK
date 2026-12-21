@@ -114,11 +114,30 @@ BACKOFF_MAX = 120.0
 _async_sleep = asyncio.sleep
 # Clock used by the pacer. Module-level so tests can patch it.
 _monotonic = time.monotonic
-# ``retry_writes`` for the tasks of one ``bulk_call`` run, as
-# ``(run's client, value)``. A context variable, not a client attribute, so
-# other code sharing the client is not affected; and it applies only to the
-# run's own client, not to another client an operation happens to use.
-_run_retry_writes: "contextvars.ContextVar[Optional[Tuple[Any, bool]]]" = (
+
+
+class _RunRetryWrites:
+    """``retry_writes`` for one ``bulk_call`` run.
+
+    Held in a context variable, not a client attribute, so other code
+    sharing the client is not affected. It applies only to the run's own
+    ``client``, and only while the run is ``active``: a task an operation
+    spawned keeps a copy of the context, and must not retry writes after
+    the run has returned.
+    """
+
+    __slots__ = ("client", "value", "active")
+
+    def __init__(self, client: Any, value: bool):
+        self.client = client
+        self.value = value
+        self.active = True
+
+    def applies_to(self, client: Any) -> bool:
+        return self.active and self.client is client
+
+
+_run_retry_writes: "contextvars.ContextVar[Optional[_RunRetryWrites]]" = (
     contextvars.ContextVar("almaapitk_bulk_retry_writes", default=None))
 
 _MISSING_EXTRA = (
@@ -408,8 +427,8 @@ class AsyncAlmaAPIClient:
 
         if retry_writes is None:
             run_override = _run_retry_writes.get()
-            if run_override is not None and run_override[0] is self:
-                retry_writes = run_override[1]
+            if run_override is not None and run_override.applies_to(self):
+                retry_writes = run_override.value
         writes_ok = self.retry_writes if retry_writes is None else retry_writes
         retryable = method == "GET" or writes_ok
         forcelist = self._status_forcelist(url)
@@ -778,8 +797,9 @@ async def bulk_call_async(
             result.successes.append(BulkSuccess(index, item, value))
 
     _refuse_foreign_session(client, asyncio.get_running_loop())
-    run_token = _run_retry_writes.set(
-        None if retry_writes is None else (client, bool(retry_writes)))
+    run_override = (None if retry_writes is None
+                    else _RunRetryWrites(client, bool(retry_writes)))
+    run_token = _run_retry_writes.set(run_override)
     client._pacer = _Pacer(rps, client._pace_history)
     logger.info("bulk_call started", throttle_rps=rps,
                 max_concurrency=max_concurrency, on_error=on_error)
@@ -796,6 +816,8 @@ async def bulk_call_async(
             raise
     finally:
         client._pacer = None
+        if run_override is not None:
+            run_override.active = False  # tasks that outlive the run lose it
         _run_retry_writes.reset(run_token)
 
     if misuse is not None:

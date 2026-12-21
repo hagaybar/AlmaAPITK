@@ -736,6 +736,9 @@ async def bulk_call_async(
                            "run one at a time per client")
     logger = get_logger("bulk_call", environment=client.environment)
     result = BulkResult()
+    # Taken before any row is read: a sized iterator may report only what
+    # is left, so its length later would undercount (or go negative).
+    total = len(items) if hasattr(items, "__len__") else None  # type: ignore[arg-type]
     source = enumerate(items)
     stop = False
     started = 0
@@ -803,8 +806,8 @@ async def bulk_call_async(
 
     if misuse is not None:
         raise misuse
-    if first_error is not None and hasattr(items, "__len__"):
-        result.not_started = len(items) - started  # type: ignore[arg-type]
+    if first_error is not None and total is not None:
+        result.not_started = max(total - started, 0)
     result.successes.sort(key=lambda s: s.index)
     result.errors.sort(key=lambda e: e.index)
     logger.info(

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-21
+
+### Upgrading from 0.8.0
+
+Some calls that used to run on now stop or say more. Scripts that call these should expect it:
+
+- `AlmaAPIClient.iter_paged` raises `AlmaAPIError` when Alma repeats a page (#315), or when no
+  record comes although the total is above zero, e.g. a mistyped `record_key` (#316). A walk that
+  ends short after some records logs a WARNING and returns them.
+- `Analytics.fetch_report_rows` raises `AlmaAnalyticsStalledError` after 5 identical pages in a
+  row (`max_repeated_pages`, #314).
+- `Users.process_users_batch`, `Users.bulk_update_emails` and
+  `Admin.list_sets(include_member_counts=True)` stop on a rejected key, or after 20 failures in a
+  row; untried items come back with `success` False and an `error` starting "Not tried" (#317).
+- Each automatic retry logs a WARNING and, with `rate_limit` set, counts toward it (#318).
+
+Everything else is additive: the async client and `bulk_call` need the new `async` extra, and
+partner management is new methods only.
+
 ### Added
 
 - **Run one operation over many items, paced, from ordinary scripts** (#283): `bulk_call`
@@ -853,7 +872,8 @@ to 0.3.1.)
   tree to `docs/alma_logging/` so the published wheel contains zero
   non-Python content.
 
-[Unreleased]: https://github.com/hagaybar/AlmaAPITK/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/hagaybar/AlmaAPITK/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/hagaybar/AlmaAPITK/releases/tag/v0.9.0
 [0.8.0]: https://github.com/hagaybar/AlmaAPITK/releases/tag/v0.8.0
 [0.7.0]: https://github.com/hagaybar/AlmaAPITK/releases/tag/v0.7.0
 [0.6.0]: https://github.com/hagaybar/AlmaAPITK/releases/tag/v0.6.0

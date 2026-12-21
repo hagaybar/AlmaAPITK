@@ -1,6 +1,6 @@
 # AlmaAPITK API Reference
 
-**Version:** 0.8.0
+**Version:** 0.9.0
 **Package:** `almaapitk`
 
 This document provides comprehensive API reference documentation for the AlmaAPITK Python library.
@@ -14,6 +14,7 @@ This document provides comprehensive API reference documentation for the AlmaAPI
   - [Context-manager support](#context-manager-support)
   - [iter_paged()](#iter_paged)
   - [raw_request()](#raw_request)
+- [AsyncAlmaAPIClient and bulk_call](#asyncalmaapiclient-and-bulk_call)
 - [AlmaResponse](#almaresponse)
 - [Exceptions](#exceptions)
   - [AlmaAPIError](#almaapierror)
@@ -116,7 +117,7 @@ AlmaAPIClient(
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `environment` | `str` | `'SANDBOX'` | Environment to use. Must be `'SANDBOX'` or `'PRODUCTION'` |
-| `max_retries` | `int` | `3` | Retry attempts on 429/5xx responses (issue #5). On `almaws/v1/analytics/` a 500 is not retried (issue #208). When retries run out, the last response is raised as the matching typed error (e.g. `AlmaServerError`). Ignored when `retry` is provided. |
+| `max_retries` | `int` | `3` | Retry attempts on 429/5xx responses (issue #5). On `almaws/v1/analytics/` a 500 is not retried (issue #208). When retries run out, the last response is raised as the matching typed error (e.g. `AlmaServerError`). Each retry logs a WARNING ("Retrying request") and counts toward `rate_limit` (issue #318). Ignored when `retry` is provided. |
 | `backoff_factor` | `float` | `1.0` | Exponential backoff multiplier (1s, 2s, 4s, ...). Ignored when `retry` is provided. |
 | `retry` | `Optional[Retry]` | `None` | Fully-built `urllib3.util.Retry` for advanced tuning. Wins over `max_retries`/`backoff_factor`. |
 | `timeout` | `Optional[float]` | `None` -> `60` | Default per-request timeout in seconds (issue #6). Lowered from the pre-0.3 default of `300` to `60`. Per-call overrides via `_request(..., timeout=...)`. |
@@ -503,6 +504,39 @@ exception during teardown is logged at WARNING level and swallowed, so
 teardown failures never mask an in-flight exception from the `with`
 body. Once closed, the client refuses further HTTP calls; construct a
 new instance if you need to make additional calls.
+
+---
+
+## AsyncAlmaAPIClient and bulk_call
+
+For jobs that touch thousands of records (issues #282, #283). Needs the optional extra:
+`pip install "almaapitk[async]"` (adds aiohttp); `import almaapitk` works without it.
+
+- **`AsyncAlmaAPIClient`**: the same settings as `AlmaAPIClient` (`environment`, `api_key`,
+  `region`, `host`, `timeout`, `max_retries`, `backoff_factor`), awaitable `get`, `post`, `put`
+  and `delete`, the same `AlmaResponse` and typed errors. GETs are retried on 429 and server
+  errors; writes only with `retry_writes=True` (on the client or one call). It does not pace
+  itself.
+- **`bulk_call(client, items, operation, *, throttle_rps=None, max_concurrency=10,
+  on_error="collect") -> BulkResult`**: runs `async def operation(client, item)` over every item
+  from ordinary sync code, several at once, paced (default 25/sec production, 8/sec Sandbox,
+  never above Alma's limits, per-minute limits kept). Returns successes and errors in input
+  order; each `BulkError` has the position, item, exception and Alma tracking ID. `on_error` is
+  `"collect"`, `"skip"` or `"raise"` (raises `BulkCallError` after the running items finish).
+  `bulk_call_async` is the awaitable form.
+
+```python
+from almaapitk import AsyncAlmaAPIClient, bulk_call
+
+async def fetch_user(client, user_id):
+    return (await client.get(f"almaws/v1/users/{user_id}")).data
+
+result = bulk_call(AsyncAlmaAPIClient("SANDBOX"), ["<user_primary_id>"], fetch_user)
+for err in result.errors:
+    print(err.index, err.item, err.tracking_id)
+```
+
+Guide: [Async client](site/guides/async-client.md).
 
 ---
 
@@ -1609,6 +1643,22 @@ Extract key information from a lending request for display.
 
 **Returns:** Summary dictionary with key fields
 
+##### Partners (issue #74)
+
+```python
+list_partners(status: Optional[str] = None, limit: int = 10, offset: int = 0) -> List[Dict]
+get_partner(partner_code: str) -> Dict
+create_partner(partner_data: Dict) -> AlmaResponse
+update_partner(partner_code: str, partner_data: Dict) -> AlmaResponse
+delete_partner(partner_code: str) -> AlmaResponse
+```
+
+On `/almaws/v1/partners`. `list_partners` filters by status (`ACTIVE`/`INACTIVE`) and pages, as
+Alma documents. Create and update check the fields Alma marks mandatory, including those each
+partner type needs, and raise `AlmaValidationError` naming every missing field before sending.
+An update may not change the partner's code. Delete relies on Alma's own error when the partner
+is still in use.
+
 ---
 
 ### Analytics
@@ -1637,6 +1687,11 @@ analytics = Analytics(AlmaAPIClient('PRODUCTION'))
 See the source under `src/almaapitk/domains/analytics.py` for full
 method signatures (headers, row iteration with pagination, report
 metadata).
+
+`fetch_report_rows` never returns a report that is not whole: a report that breaks off midway
+raises `AlmaAPIError` with the pages and rows received (#313). A report that stops moving raises
+`AlmaAnalyticsStalledError`: after `max_empty_pages` empty pages (default 20) or
+`max_repeated_pages` identical pages in a row (default 5, at least 2; #314).
 
 ---
 

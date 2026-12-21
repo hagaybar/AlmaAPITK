@@ -1,7 +1,7 @@
 [project]
 name = "almaapitk"
 version = "0.9.0"
-description = "Python toolkit for the Ex Libris Alma ILS API"
+description = "Python client library (SDK) for the Ex Libris Alma REST APIs: bibs and MARC, inventory, users, acquisitions, resource sharing, configuration, Analytics"
 authors = [
     {name = "Hagay Bar", email = "hagaybar@gmail.com"}
 ]
@@ -16,17 +16,30 @@ keywords = [
     "ex-libris",
     "acquisitions",
     "cataloging",
-    "resource-sharing"
+    "resource-sharing",
+    "alma-api",
+    "ex-libris-alma",
+    "rest-api",
+    "sdk",
+    "marc",
+    "marc21",
+    "pymarc",
+    "alma-analytics",
+    "library-automation",
+    "code4lib"
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
+    "Intended Audience :: Education",
     "Intended Audience :: Information Technology",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Framework :: AsyncIO",
+    "Topic :: Software Development :: Libraries",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Internet :: WWW/HTTP :: Dynamic Content",
     "Typing :: Typed"

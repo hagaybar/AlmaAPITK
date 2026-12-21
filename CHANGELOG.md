@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Added
 
+- README, docs home and PyPI describe AlmaAPITK as a Python client library (SDK) for the Ex Libris
+  Alma REST APIs; the README gains a "What can I do with it?" task table, kept true by a test;
+  more PyPI keywords and classifiers (#347).
 - Docs: an endpoint map listing every Alma REST operation and the method that calls it, generated
   from the code (`scripts/build_endpoint_map.py`, kept current by a test). Reference pages no
   longer embed source code (several times smaller) and link to it instead; every page has its own

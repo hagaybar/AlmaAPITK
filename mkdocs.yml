@@ -1,5 +1,5 @@
 site_name: AlmaAPITK
-site_description: Python toolkit for the Ex Libris Alma ILS API
+site_description: "AlmaAPITK is a Python client library (SDK) for the Ex Libris Alma REST APIs: bibliographic records and MARC, holdings and items, users, acquisitions, resource sharing, configuration and Alma Analytics."
 site_url: https://hagaybar.github.io/AlmaAPITK/
 site_author: Hagay Bar
 copyright: Copyright &copy; Hagay Bar — MIT License

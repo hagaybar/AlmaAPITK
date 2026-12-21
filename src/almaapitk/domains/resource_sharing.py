@@ -9,15 +9,94 @@ https://developers.exlibrisgroup.com/alma/apis/partners/
 Key Endpoints:
 - POST /almaws/v1/partners/{partner_code}/lending-requests
 - GET /almaws/v1/partners/{partner_code}/lending-requests/{request_id}
+- GET/POST /almaws/v1/partners (list and create partners, #74)
+- GET/PUT/DELETE /almaws/v1/partners/{partner_code} (one partner, #74)
 
 Schema Reference:
 https://developers.exlibrisgroup.com/alma/apis/xsd/rest_user_resource_sharing_request.xsd
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from almaapitk.client.AlmaAPIClient import AlmaAPIClient, AlmaAPIError, AlmaResponse
+from almaapitk.client.AlmaAPIClient import (
+    AlmaAPIClient,
+    AlmaAPIError,
+    AlmaResponse,
+    AlmaValidationError,
+)
 from almaapitk.alma_logging import get_logger
+
+
+#: Partner statuses accepted by ``GET /almaws/v1/partners?status=`` and by
+#: ``partner_details.status`` (rest_partner.json ``status`` enum).
+PARTNER_STATUSES = ("ACTIVE", "INACTIVE")
+
+#: Fields of ``partner_details`` that rest_partner.json marks mandatory for
+#: every partner, whatever its profile type.
+_PARTNER_COMMON_REQUIRED = ("code", "name", "status", "system_type", "avg_supply_time")
+
+#: Partner-type-specific requirements, from rest_partner.json (Ex Libris
+#: schema, retrieved 2026-12-21). Maps ``profile_details.profile_type`` to
+#: ``(details block key, fields of that block marked mandatory)``. A ``None``
+#: block means the type has no details block. For NCIP and INNREACH only the
+#: block itself is required: their mandatory-field lists depend on the
+#: chosen workflow, so Alma's own ``401664`` error is left to judge them.
+PARTNER_PROFILE_REQUIREMENTS: Dict[str, Tuple[Optional[str], Tuple[str, ...]]] = {
+    "ART_EMAIL": ("art_email_details", ("email_address",)),
+    "NCIP": ("ncip_details", ()),
+    "ISO": ("iso_details", ("ill_server", "ill_port", "iso_symbol")),
+    "ISO_18626": ("iso_18626_details", ("ill_server", "iso_symbol")),
+    "EMAIL": ("email_details", ("email",)),
+    "NCIP_P2P": ("ncip_p2p_details", ("ill_server", "partner_symbol")),
+    "SLNP": (None, ()),
+    "EXTERNAL_SYSTEM": (None, ()),
+    "BLDSS": (
+        "bldss_details",
+        ("bldss_base_url", "bldss_base_account", "bldss_base_password"),
+    ),
+    "FULFILLMENT_NETWORK": (
+        "fulfillment_network_details",
+        ("fulfillment_network_customer_code",),
+    ),
+    "RAPID": (
+        "rapid_details",
+        (
+            "rapid_user_name",
+            "rapid_password",
+            "requesting_rapid_code",
+            "rapid_requesting_branch_name",
+            "rapid_default_library_owner",
+        ),
+    ),
+    "INNREACH": ("innreach_details", ()),
+}
+
+
+def _code_of(value: Any) -> Any:
+    """Return the code of a field Alma may send plain or wrapped.
+
+    ``{"value": "X", "desc": ...}`` gives ``"X"``; anything else is returned
+    as is.
+    """
+    if isinstance(value, dict):
+        return value.get("value")
+    return value
+
+
+def _is_missing(value: Any) -> bool:
+    """True when a mandatory field has no usable value.
+
+    ``None``, empty or blank strings, and wrappers without a ``value`` count
+    as missing. Numbers (including ``0``) and booleans count as present.
+    """
+    value = _code_of(value)
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, (list, dict)):
+        return not value
+    return False
 
 
 class ResourceSharing:
@@ -431,6 +510,330 @@ class ResourceSharing:
                 error_message=str(e)
             )
             raise
+
+    # =========================================================================
+    # Partner Operations (issue #74)
+    # =========================================================================
+
+    @staticmethod
+    def _validate_partner_code(partner_code: Any) -> str:
+        """Return ``partner_code`` stripped, or raise if empty.
+
+        Raises:
+            AlmaValidationError: If ``partner_code`` is not a non-empty string.
+        """
+        if not isinstance(partner_code, str) or not partner_code.strip():
+            raise AlmaValidationError("partner_code must be a non-empty string")
+        return partner_code.strip()
+
+    def _validate_partner_data(
+        self, partner_data: Any, path_code: Optional[str] = None
+    ) -> None:
+        """Check a partner object for every field Alma marks mandatory.
+
+        Checks the fields every partner needs (``code``, ``name``,
+        ``status``, ``system_type``, ``avg_supply_time``,
+        ``profile_details.profile_type``), then the details block and fields
+        its profile type needs (see ``PARTNER_PROFILE_REQUIREMENTS``). All
+        problems are collected and reported together.
+
+        Args:
+            partner_data: The partner object (``{"partner_details": {...},
+                "contact_info": {...}, ...}``).
+            path_code: For an update, the partner code in the URL; the
+                body's ``partner_details.code`` must match it, because Alma
+                does not let a PUT change the code.
+
+        Raises:
+            AlmaValidationError: Naming every missing or invalid field.
+        """
+        if not isinstance(partner_data, dict) or not partner_data:
+            raise AlmaValidationError("partner_data must be a non-empty dict")
+        details = partner_data.get("partner_details")
+        if not isinstance(details, dict) or not details:
+            raise AlmaValidationError(
+                "partner_data.partner_details is mandatory and must be a dict"
+            )
+
+        errors: List[str] = []
+        for field in _PARTNER_COMMON_REQUIRED:
+            if _is_missing(details.get(field)):
+                errors.append(f"partner_details.{field} is mandatory")
+
+        status = _code_of(details.get("status"))
+        if not _is_missing(status) and str(status) not in PARTNER_STATUSES:
+            errors.append(
+                f"partner_details.status must be one of {', '.join(PARTNER_STATUSES)}"
+            )
+
+        avg = details.get("avg_supply_time")
+        if not _is_missing(avg) and (
+            isinstance(avg, bool) or not str(avg).strip().isdigit()
+        ):
+            errors.append("partner_details.avg_supply_time must be a whole number of days")
+
+        code = details.get("code")
+        if path_code is not None and isinstance(code, str) and code.strip() \
+                and code.strip() != path_code:
+            errors.append(
+                "partner_details.code must match the partner_code being updated "
+                "(Alma does not allow changing a partner's code)"
+            )
+
+        profile = details.get("profile_details")
+        profile_type = _code_of(profile.get("profile_type")) if isinstance(profile, dict) else None
+        if _is_missing(profile_type):
+            errors.append("partner_details.profile_details.profile_type is mandatory")
+        elif profile_type not in PARTNER_PROFILE_REQUIREMENTS:
+            errors.append(
+                "partner_details.profile_details.profile_type must be one of "
+                + ", ".join(PARTNER_PROFILE_REQUIREMENTS)
+            )
+        else:
+            block_key, block_fields = PARTNER_PROFILE_REQUIREMENTS[profile_type]
+            if block_key is not None:
+                block = profile.get(block_key)
+                prefix = f"partner_details.profile_details.{block_key}"
+                if not isinstance(block, dict) or not block:
+                    errors.append(f"{prefix} is mandatory for profile_type {profile_type}")
+                else:
+                    for field in block_fields:
+                        if _is_missing(block.get(field)):
+                            errors.append(
+                                f"{prefix}.{field} is mandatory for profile_type {profile_type}"
+                            )
+
+        if errors:
+            self.logger.error(
+                "Partner validation failed",
+                errors=errors,
+                partner_code=code if isinstance(code, str) else None,
+            )
+            raise AlmaValidationError(
+                "Validation failed for partner:\n"
+                + "\n".join(f"  - {err}" for err in errors)
+            )
+
+    def list_partners(
+        self,
+        status: Optional[str] = None,
+        limit: int = 10,
+        offset: int = 0,
+    ) -> List[Dict[str, Any]]:
+        """List resource-sharing partners, one page at a time.
+
+        Wraps ``GET /almaws/v1/partners``. Alma documents only ``limit``,
+        ``offset`` and ``status`` for this endpoint, so there is no
+        free-text or partner-type filter; the type is in each partner's
+        ``partner_details.profile_details.profile_type``.
+
+        Args:
+            status: ``"ACTIVE"`` or ``"INACTIVE"`` (any case); ``None`` lists
+                both.
+            limit: Partners per page, 0-100 (Alma's range). Default 10.
+            offset: Index of the first partner to return. Default 0.
+
+        Returns:
+            The partner objects on that page (empty list when none).
+
+        Raises:
+            AlmaValidationError: If ``status``, ``limit`` or ``offset`` is
+                out of range.
+            AlmaAPIError: On API failure.
+
+        Example:
+            >>> page = rs.list_partners(status="ACTIVE", limit=100)
+            >>> codes = [p["partner_details"]["code"] for p in page]
+        """
+        params: Dict[str, Any] = {}
+        if status is not None:
+            if not isinstance(status, str) or status.strip().upper() not in PARTNER_STATUSES:
+                raise AlmaValidationError(
+                    f"status must be one of {', '.join(PARTNER_STATUSES)} or None"
+                )
+            params["status"] = status.strip().upper()
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 0 <= limit <= 100:
+            raise AlmaValidationError("limit must be an integer from 0 to 100")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise AlmaValidationError("offset must be a non-negative integer")
+        params["limit"] = limit
+        params["offset"] = offset
+
+        self.logger.info("Listing partners", status=params.get("status"),
+                         limit=limit, offset=offset)
+        try:
+            response = self.client.get("almaws/v1/partners", params=params)
+        except AlmaAPIError as e:
+            self.logger.error("Failed to list partners", error_code=e.status_code,
+                              alma_code=getattr(e, "alma_code", None),
+                              tracking_id=getattr(e, "tracking_id", None),
+                              error_message=str(e))
+            raise
+
+        data = response.data if isinstance(response, AlmaResponse) else response
+        partners = (data or {}).get("partner") or []
+        if isinstance(partners, dict):
+            partners = [partners]
+        self.logger.info("Partners listed", returned=len(partners),
+                         total_record_count=(data or {}).get("total_record_count"))
+        return partners
+
+    def get_partner(self, partner_code: str) -> Dict[str, Any]:
+        """Retrieve one resource-sharing partner.
+
+        Wraps ``GET /almaws/v1/partners/{partner_code}``.
+
+        Args:
+            partner_code: The partner's code.
+
+        Returns:
+            The partner object (``partner_details``, ``contact_info``,
+            ``notes``).
+
+        Raises:
+            AlmaValidationError: If ``partner_code`` is empty.
+            AlmaAPIError: On API failure (Alma ``402118`` when the partner
+                is not found).
+        """
+        code = self._validate_partner_code(partner_code)
+        self.logger.info("Retrieving partner", partner_code=code)
+        try:
+            response = self.client.get(f"almaws/v1/partners/{code}")
+        except AlmaAPIError as e:
+            self._log_partner_error("Failed to retrieve partner", code, e)
+            raise
+        data = response.data if isinstance(response, AlmaResponse) else response
+        self.logger.info("Partner retrieved", partner_code=code)
+        return data
+
+    def create_partner(self, partner_data: Dict[str, Any]) -> AlmaResponse:
+        """Create a resource-sharing partner.
+
+        Wraps ``POST /almaws/v1/partners``. The body is checked first for
+        the fields Alma marks mandatory, including the details block and
+        fields the partner's ``profile_type`` needs (for example
+        ``iso_18626_details.ill_server`` and ``iso_symbol`` for
+        ``ISO_18626``); see ``PARTNER_PROFILE_REQUIREMENTS``.
+
+        Args:
+            partner_data: The full partner object. Codes such as
+                ``status`` and ``profile_type`` may be plain strings, as
+                Alma's schema defines them.
+
+        Returns:
+            AlmaResponse wrapping the created partner.
+
+        Raises:
+            AlmaValidationError: If a mandatory field is missing or invalid
+                (nothing is sent).
+            AlmaAPIError: On API failure (e.g. ``402113`` partner already
+                exists, ``411709`` same ISO symbol exists).
+
+        Example:
+            >>> rs.create_partner({
+            ...     "partner_details": {
+            ...         "code": "EXAMPLE_PARTNER",
+            ...         "name": "Example partner library",
+            ...         "status": "ACTIVE",
+            ...         "system_type": {"value": "ALMA"},
+            ...         "avg_supply_time": 4,
+            ...         "profile_details": {
+            ...             "profile_type": "EMAIL",
+            ...             "email_details": {"email": "ill@example.org"},
+            ...         },
+            ...     },
+            ... })
+        """
+        self._validate_partner_data(partner_data)
+        code = str(partner_data["partner_details"]["code"]).strip()
+        self.logger.info("Creating partner", partner_code=code)
+        try:
+            response = self.client.post("almaws/v1/partners", data=partner_data)
+        except AlmaAPIError as e:
+            self._log_partner_error("Failed to create partner", code, e)
+            raise
+        self.logger.info("Partner created", partner_code=code)
+        return response
+
+    def update_partner(
+        self, partner_code: str, partner_data: Dict[str, Any]
+    ) -> AlmaResponse:
+        """Replace a resource-sharing partner's settings.
+
+        Wraps ``PUT /almaws/v1/partners/{partner_code}``. Alma replaces the
+        whole partner, so read it with :meth:`get_partner`, change the
+        fields you need, and send the whole object back. The same mandatory
+        fields as :meth:`create_partner` are checked, and the body's
+        ``partner_details.code`` must equal ``partner_code`` (Alma does not
+        let a PUT change the code).
+
+        Args:
+            partner_code: The code of the partner to update.
+            partner_data: The full partner object.
+
+        Returns:
+            AlmaResponse wrapping the updated partner.
+
+        Raises:
+            AlmaValidationError: If ``partner_code`` is empty, or a
+                mandatory field is missing or invalid (nothing is sent).
+            AlmaAPIError: On API failure (e.g. ``402118`` partner not
+                found).
+
+        Example:
+            >>> partner = rs.get_partner("EXAMPLE_PARTNER")
+            >>> partner["partner_details"]["avg_supply_time"] = 6
+            >>> rs.update_partner("EXAMPLE_PARTNER", partner)
+        """
+        code = self._validate_partner_code(partner_code)
+        self._validate_partner_data(partner_data, path_code=code)
+        self.logger.info("Updating partner", partner_code=code)
+        try:
+            response = self.client.put(f"almaws/v1/partners/{code}", data=partner_data)
+        except AlmaAPIError as e:
+            self._log_partner_error("Failed to update partner", code, e)
+            raise
+        self.logger.info("Partner updated", partner_code=code)
+        return response
+
+    def delete_partner(self, partner_code: str) -> AlmaResponse:
+        """Remove a resource-sharing partner.
+
+        Wraps ``DELETE /almaws/v1/partners/{partner_code}``. No check is
+        made here for requests that still reference the partner: Alma's own
+        error, if any, is raised unchanged with its code and tracking ID.
+
+        Args:
+            partner_code: The code of the partner to remove.
+
+        Returns:
+            AlmaResponse for the delete (Alma answers 204, no body).
+
+        Raises:
+            AlmaValidationError: If ``partner_code`` is empty.
+            AlmaAPIError: On API failure (e.g. ``401651`` identifier not
+                found).
+        """
+        code = self._validate_partner_code(partner_code)
+        self.logger.info("Deleting partner", partner_code=code)
+        try:
+            response = self.client.delete(f"almaws/v1/partners/{code}")
+        except AlmaAPIError as e:
+            self._log_partner_error("Failed to delete partner", code, e)
+            raise
+        self.logger.info("Partner deleted", partner_code=code)
+        return response
+
+    def _log_partner_error(self, message: str, partner_code: str, error: AlmaAPIError) -> None:
+        """Log a failed partner call with Alma's code, message and tracking ID."""
+        self.logger.error(
+            message,
+            partner_code=partner_code,
+            error_code=error.status_code,
+            alma_code=getattr(error, "alma_code", None),
+            tracking_id=getattr(error, "tracking_id", None),
+            error_message=str(error),
+        )
 
     # =========================================================================
     # Helper Methods

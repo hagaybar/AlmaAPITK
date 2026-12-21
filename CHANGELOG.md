@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Scripts can look up, create, edit and remove resource-sharing partners** (#74):
+  `ResourceSharing` gains `list_partners` (status `ACTIVE`/`INACTIVE` and paging only, as Alma
+  documents), `get_partner`, `create_partner`, `update_partner` and `delete_partner`, on
+  `/almaws/v1/partners`. Create and edit check the fields Alma marks mandatory, including the
+  details each partner type needs (e.g. `iso_18626_details.ill_server` and `iso_symbol` for an
+  ISO 18626 partner), and raise `AlmaValidationError` naming every missing field before anything
+  is sent. An edit may not change the partner's code. Delete relies on Alma's own error when the
+  partner is still in use. A read-only SANDBOX test is in `tests/sandbox/rs-partners/`.
+
 ### Changed
 
 - **Walking a paged list stops when Alma repeats a page** (#315): some Alma lists ignore

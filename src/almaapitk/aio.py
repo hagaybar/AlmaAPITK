@@ -42,17 +42,30 @@ Retry rules (read this before sending writes concurrently):
   Opt in with ``retry_writes=True`` on the constructor or per call, only for
   writes you know are safe to repeat.
 
-There is no pacing here: the client sends as fast as the caller awaits.
+The client on its own does not pace: it sends as fast as the caller awaits.
 Keep concurrency under Alma's limits (production 50 requests/sec, Sandbox
-10 requests/sec) yourself, e.g. with an ``asyncio.Semaphore``.
+10 requests/sec) yourself, or use :func:`bulk_call` (issue #283), which runs
+one operation over many items with a concurrency cap and a pace limit::
+
+    from almaapitk import AsyncAlmaAPIClient, bulk_call
+
+    async def fetch(client, mms_id):
+        return (await client.get(f"almaws/v1/bibs/{mms_id}")).data
+
+    result = bulk_call(AsyncAlmaAPIClient("SANDBOX"), mms_ids, fetch)
+    for error in result.errors:
+        print(error.index, error.item, error.tracking_id)
 """
 from __future__ import annotations
 
 import asyncio
+import collections
 import email.utils
+import inspect
 import time
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 import requests.structures
 
@@ -70,6 +83,7 @@ from almaapitk.client.AlmaAPIClient import (
     AlmaAPIError,
     AlmaResponse,
     AlmaTimeoutError,
+    AlmaValidationError,
 )
 from almaapitk.redaction import masked_exception
 
@@ -78,13 +92,27 @@ try:  # The ``async`` extra; optional so the core install stays small.
 except ImportError:  # pragma: no cover - exercised in a subprocess test
     aiohttp = None  # type: ignore[assignment]
 
-__all__ = ["AsyncAlmaAPIClient", "BACKOFF_MAX"]
+__all__ = [
+    "AsyncAlmaAPIClient",
+    "BACKOFF_MAX",
+    "bulk_call",
+    "bulk_call_async",
+    "BulkResult",
+    "BulkSuccess",
+    "BulkError",
+    "BulkCallError",
+    "DEFAULT_BULK_RPS",
+    "ALMA_RPS_LIMITS",
+    "ALMA_PER_MINUTE_LIMITS",
+]
 
 #: Longest exponential-backoff wait between retries, in seconds (urllib3's own cap).
 BACKOFF_MAX = 120.0
 
-# Sleep used between retries. Module-level so tests can patch it.
+# Sleep used between retries and by the pacer. Module-level so tests can patch it.
 _async_sleep = asyncio.sleep
+# Clock used by the pacer. Module-level so tests can patch it.
+_monotonic = time.monotonic
 
 _MISSING_EXTRA = (
     "AsyncAlmaAPIClient needs aiohttp. Install the async extra: "
@@ -239,6 +267,9 @@ class AsyncAlmaAPIClient:
         self._setup_headers()
         self._session: Optional["aiohttp.ClientSession"] = None
         self._closed = False
+        # Set by ``bulk_call`` for the length of a run: awaited before every
+        # attempt, retries included, so the pace counts real requests.
+        self._pacer: Optional["_Pacer"] = None
 
     def __repr__(self) -> str:
         """Environment only: never the key or headers (issue #256)."""
@@ -253,6 +284,17 @@ class AsyncAlmaAPIClient:
     async def close(self) -> None:
         """Close the HTTP session. Safe to call more than once."""
         self._closed = True
+        session, self._session = self._session, None
+        if session is not None and not session.closed:
+            await session.close()
+
+    async def _release_session(self) -> None:
+        """Close the HTTP session but keep the client usable.
+
+        ``bulk_call`` runs each batch in its own event loop; an aiohttp
+        session belongs to the loop it was opened in, so it is closed before
+        that loop ends and a new one is opened by the next call.
+        """
         session, self._session = self._session, None
         if session is not None and not session.closed:
             await session.close()
@@ -302,6 +344,9 @@ class AsyncAlmaAPIClient:
 
     async def _send(self, method: str, url: str, kwargs: Dict[str, Any]) -> _BufferedResponse:
         """Send once and read the whole body."""
+        if self._pacer is not None:
+            await self._pacer.wait()
+            self._raise_if_closed()
         session = self._get_session()
         async with session.request(method, url, **kwargs) as response:
             try:
@@ -473,3 +518,319 @@ class AsyncAlmaAPIClient:
     def get_base_url(self) -> str:
         """Resolved base URL."""
         return self.base_url
+
+
+# --- bulk_call: one operation over many items (issue #283) ----------------
+
+#: Alma's published per-second thresholds, per institution.
+ALMA_RPS_LIMITS: Dict[str, float] = {"PRODUCTION": 50.0, "SANDBOX": 10.0}
+#: Alma's published per-minute thresholds, per institution.
+ALMA_PER_MINUTE_LIMITS: Dict[str, int] = {"PRODUCTION": 1500, "SANDBOX": 300}
+#: ``bulk_call``'s default pace: half of production's limit, under Sandbox's.
+DEFAULT_BULK_RPS: Dict[str, float] = {"PRODUCTION": 25.0, "SANDBOX": 8.0}
+#: Default number of operations in flight at once.
+DEFAULT_BULK_CONCURRENCY = 10
+
+_ON_ERROR_MODES = ("collect", "raise", "skip")
+
+Operation = Callable[["AsyncAlmaAPIClient", Any], Awaitable[Any]]
+
+
+class _Pacer:
+    """Spaces requests out to ``rps`` per second and ``per_minute`` per minute.
+
+    Every request is given a start time at least ``1/rps`` after the one
+    before, and never less than 60 seconds after the request ``per_minute``
+    places earlier, so no 60-second window holds more than ``per_minute``.
+    Start times are handed out in order under a lock; the wait happens
+    outside it.
+    """
+
+    def __init__(self, rps: float, per_minute: int):
+        self.interval = 1.0 / rps
+        self._next = 0.0
+        self._recent: "collections.deque[float]" = collections.deque(maxlen=per_minute)
+        self._lock = asyncio.Lock()
+
+    async def wait(self) -> None:
+        async with self._lock:
+            now = _monotonic()
+            slot = max(now, self._next)
+            if len(self._recent) == self._recent.maxlen:
+                slot = max(slot, self._recent[0] + 60.0)
+            self._recent.append(slot)
+            self._next = slot + self.interval
+        delay = slot - now
+        if delay > 0:
+            await _async_sleep(delay)
+
+
+@dataclass(frozen=True)
+class BulkSuccess:
+    """One item that worked: its position in ``items``, the item and the
+    value the operation returned."""
+
+    index: int
+    item: Any
+    result: Any
+
+
+@dataclass(frozen=True)
+class BulkError:
+    """One item that failed: its position in ``items``, the item, the
+    exception and Alma's tracking ID (``None`` when the failure did not come
+    from Alma, e.g. a bug in the operation)."""
+
+    index: int
+    item: Any
+    exception: BaseException
+    tracking_id: Optional[str] = None
+
+
+@dataclass
+class BulkResult:
+    """What a ``bulk_call`` run did, each list in input order.
+
+    Unpacks as ``successes, errors = bulk_call(...)``. ``skipped`` counts
+    failures dropped by ``on_error="skip"``; ``not_started`` counts items
+    never sent because ``on_error="raise"`` stopped the run (known only when
+    ``items`` has a length, e.g. a list; else 0).
+    """
+
+    successes: List[BulkSuccess] = field(default_factory=list)
+    errors: List[BulkError] = field(default_factory=list)
+    skipped: int = 0
+    not_started: int = 0
+
+    def __iter__(self):
+        return iter((self.successes, self.errors))
+
+
+class BulkCallError(Exception):
+    """Raised by ``bulk_call(..., on_error="raise")`` at the first failure.
+
+    Items already in flight are allowed to finish (stopping a write half way
+    would leave its outcome unknown); no new item is started. ``error`` is
+    the first failure, ``result`` everything that ran, and the original
+    exception is chained as ``__cause__``.
+    """
+
+    def __init__(self, error: BulkError, result: BulkResult):
+        self.error = error
+        self.result = result
+        super().__init__(
+            f"bulk_call stopped at item {error.index}: "
+            f"{type(error.exception).__name__}: {error.exception}"
+            + (f" (tracking ID {error.tracking_id})" if error.tracking_id else "")
+        )
+
+
+def _validate_bulk_args(client: Any, on_error: str, max_concurrency: Any,
+                        throttle_rps: Any) -> float:
+    """Check ``bulk_call``'s arguments; return the pace to use."""
+    if not isinstance(client, AsyncAlmaAPIClient):
+        raise TypeError(
+            "bulk_call needs an AsyncAlmaAPIClient; got "
+            f"{type(client).__name__}"
+        )
+    client._raise_if_closed()
+    if on_error not in _ON_ERROR_MODES:
+        raise AlmaValidationError(
+            f"on_error must be one of {', '.join(_ON_ERROR_MODES)}; got {on_error!r}"
+        )
+    if (not isinstance(max_concurrency, int) or isinstance(max_concurrency, bool)
+            or max_concurrency < 1):
+        raise AlmaValidationError(
+            f"max_concurrency must be an int >= 1; got {max_concurrency!r}"
+        )
+    env = client.environment
+    limit = ALMA_RPS_LIMITS[env]
+    if throttle_rps is None:
+        return DEFAULT_BULK_RPS[env]
+    if (not isinstance(throttle_rps, (int, float)) or isinstance(throttle_rps, bool)
+            or not 0 < throttle_rps <= limit):
+        raise AlmaValidationError(
+            f"throttle_rps must be a number above 0 and at most {limit:g} "
+            f"(Alma's published limit for {env}); got {throttle_rps!r}"
+        )
+    return float(throttle_rps)
+
+
+async def bulk_call_async(
+    client: "AsyncAlmaAPIClient",
+    items: Iterable[Any],
+    operation: Operation,
+    *,
+    throttle_rps: Optional[float] = None,
+    max_concurrency: int = DEFAULT_BULK_CONCURRENCY,
+    on_error: str = "collect",
+    retry_writes: Optional[bool] = None,
+) -> BulkResult:
+    """Awaitable form of :func:`bulk_call`, for code already inside an
+    event loop. Same arguments and result; the caller keeps owning the
+    client (it is not closed here)."""
+    rps = _validate_bulk_args(client, on_error, max_concurrency, throttle_rps)
+    if client._pacer is not None:
+        raise RuntimeError("this client is already running a bulk_call; "
+                           "run one at a time per client")
+    logger = get_logger("bulk_call", environment=client.environment)
+    result = BulkResult()
+    source = enumerate(items)
+    stop = False
+    started = 0
+    first_error: Optional[BulkError] = None
+
+    async def worker() -> None:
+        nonlocal stop, started, first_error
+        for index, item in source:
+            if stop:
+                break
+            started += 1
+            awaitable = operation(client, item)
+            if not inspect.isawaitable(awaitable):
+                stop = True
+                raise TypeError(
+                    "bulk_call's operation must be an async function "
+                    "(async def op(client, item)); it returned "
+                    f"{type(awaitable).__name__}"
+                )
+            try:
+                value = await awaitable
+            except Exception as exc:  # one item failing never stops the batch
+                error = BulkError(index, item, exc, getattr(exc, "tracking_id", None))
+                logger.warning(
+                    "bulk_call item failed", index=index,
+                    error_type=type(exc).__name__,
+                    status_code=getattr(exc, "status_code", None),
+                    tracking_id=error.tracking_id,
+                )
+                if on_error == "skip":
+                    result.skipped += 1
+                else:
+                    result.errors.append(error)
+                if on_error == "raise" and first_error is None:
+                    first_error = error
+                    stop = True
+                continue
+            result.successes.append(BulkSuccess(index, item, value))
+
+    saved_retry_writes = client.retry_writes
+    if retry_writes is not None:
+        client.retry_writes = bool(retry_writes)
+    client._pacer = _Pacer(rps, ALMA_PER_MINUTE_LIMITS[client.environment])
+    logger.info("bulk_call started", throttle_rps=rps,
+                max_concurrency=max_concurrency, on_error=on_error)
+    start_time = time.time()
+    try:
+        tasks = [asyncio.create_task(worker()) for _ in range(max_concurrency)]
+        try:
+            await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+    finally:
+        client._pacer = None
+        client.retry_writes = saved_retry_writes
+
+    if first_error is not None and hasattr(items, "__len__"):
+        result.not_started = len(items) - started  # type: ignore[arg-type]
+    result.successes.sort(key=lambda s: s.index)
+    result.errors.sort(key=lambda e: e.index)
+    logger.info(
+        "bulk_call finished", items=started, succeeded=len(result.successes),
+        failed=len(result.errors), skipped=result.skipped,
+        not_started=result.not_started,
+        duration_ms=(time.time() - start_time) * 1000,
+    )
+    if first_error is not None:
+        raise BulkCallError(first_error, result) from first_error.exception
+    return result
+
+
+def bulk_call(
+    client: "AsyncAlmaAPIClient",
+    items: Iterable[Any],
+    operation: Operation,
+    *,
+    throttle_rps: Optional[float] = None,
+    max_concurrency: int = DEFAULT_BULK_CONCURRENCY,
+    on_error: str = "collect",
+    retry_writes: Optional[bool] = None,
+) -> BulkResult:
+    """Run ``operation`` over every item, several at once, from plain sync code.
+
+    ::
+
+        from almaapitk import AsyncAlmaAPIClient, bulk_call
+
+        async def fetch_user(client, user_id):
+            return (await client.get(f"almaws/v1/users/{user_id}")).data
+
+        successes, errors = bulk_call(AsyncAlmaAPIClient("SANDBOX"),
+                                      user_ids, fetch_user)
+
+    Pacing: every HTTP request the operations send, retries included, is
+    spaced to at most ``throttle_rps`` per second and Alma's per-minute
+    threshold (1500 production, 300 Sandbox). Alma's limits are per
+    institution, so other jobs running at the same time share them.
+
+    Retries come from the client: a GET is retried on 429 and server errors;
+    POST, PUT and DELETE are not, unless ``retry_writes=True`` (here, for the
+    run, or on the client). A retried write can act twice.
+
+    Args:
+        client: An :class:`AsyncAlmaAPIClient`. Its HTTP session is opened
+            and closed inside this call; the client stays usable afterwards.
+        items: Any iterable; read lazily, one item per started operation.
+        operation: ``async def op(client, item)``; its return value is kept
+            as ``BulkSuccess.result``. A plain (non-async) function raises
+            ``TypeError``.
+        throttle_rps: Requests per second. Default 25 in production, 8 in
+            Sandbox; above Alma's published limit (50 / 10) is refused.
+        max_concurrency: Operations in flight at once (default 10).
+        on_error: ``"collect"`` (default) keeps every failure in
+            ``result.errors`` and goes on; ``"skip"`` logs and drops it
+            (counted in ``result.skipped``); ``"raise"`` starts no new item
+            after the first failure, lets those in flight finish, then raises
+            :class:`BulkCallError` carrying the partial result.
+        retry_writes: ``True`` or ``False`` overrides the client's
+            ``retry_writes`` for this run; ``None`` keeps it.
+
+    Returns:
+        BulkResult: ``successes`` and ``errors`` in input order. Each error
+        has ``index``, ``item``, ``exception`` and ``tracking_id``.
+
+    Raises:
+        BulkCallError: With ``on_error="raise"``, at the first failure.
+        AlmaValidationError: For a bad ``on_error``, ``max_concurrency`` or
+            ``throttle_rps``.
+        TypeError: If ``client`` is not an ``AsyncAlmaAPIClient`` or
+            ``operation`` is not async.
+        RuntimeError: If called from inside a running event loop (use
+            ``await bulk_call_async(...)`` there).
+    """
+    _validate_bulk_args(client, on_error, max_concurrency, throttle_rps)
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("bulk_call cannot run inside an event loop; "
+                           "use 'await bulk_call_async(...)' instead")
+    # A session left over from an earlier event loop cannot be used (or
+    # closed) from this one; drop it so a fresh one is opened.
+    client._session = None
+
+    async def run() -> BulkResult:
+        try:
+            return await bulk_call_async(
+                client, items, operation, throttle_rps=throttle_rps,
+                max_concurrency=max_concurrency, on_error=on_error,
+                retry_writes=retry_writes,
+            )
+        finally:
+            await client._release_session()
+
+    return asyncio.run(run())

@@ -36,6 +36,12 @@ The following symbols are exported and part of the stable public API:
 | `AlmaAPIError` | exception | Base exception for Alma API errors with `status_code` and `response` attributes |
 | `AlmaValidationError` | exception | Exception for input validation failures (inherits from `ValueError`) |
 | `AsyncAlmaAPIClient` | class | Async client (`almaapitk.aio`, issue #282): `await` `get`/`post`/`put`/`delete`, same settings, `AlmaResponse` and error classes as `AlmaAPIClient`. Needs `pip install almaapitk[async]` (aiohttp); `import almaapitk` works without it and the constructor raises `ImportError` naming the extra. GET retried on 429/5xx (`Retry-After` honoured, capped at 120s; else `backoff_factor * 2**attempt`); POST/PUT/DELETE never retried unless `retry_writes=True`. No pacing. Use as `async with` or `await client.close()`. |
+| `bulk_call` | function | `bulk_call(client, items, operation, *, throttle_rps=None, max_concurrency=10, on_error="collect", retry_writes=None) -> BulkResult` (`almaapitk.aio`, issue #283). Runs `async def operation(client, item)` over `items` from sync code with an `AsyncAlmaAPIClient`. Paces every request (retries included) to `throttle_rps` (default 25 production / 8 Sandbox; above 50 / 10 raises `AlmaValidationError`) and Alma's per-minute limit (1500 / 300). `on_error`: `collect` \| `skip` \| `raise` (raises `BulkCallError` after in-flight items finish). `retry_writes` overrides the client's for the run. Raises `RuntimeError` inside a running loop. |
+| `bulk_call_async` | coroutine function | Awaitable form of `bulk_call` for code already in an event loop; same arguments and result; does not close the client's session. |
+| `BulkResult` | dataclass | `successes: list[BulkSuccess]`, `errors: list[BulkError]` (input order), `skipped: int`, `not_started: int`; unpacks as `successes, errors`. |
+| `BulkSuccess` | dataclass | `index`, `item`, `result`. |
+| `BulkError` | dataclass | `index`, `item`, `exception`, `tracking_id` (`None` when the failure did not come from Alma). |
+| `BulkCallError` | exception | Raised by `on_error="raise"`; `.error` (first `BulkError`), `.result` (partial `BulkResult`); original exception as `__cause__`. |
 
 ### Resource-sharing create outcomes (issue #198)
 

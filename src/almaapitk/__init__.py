@@ -23,6 +23,7 @@
 #   - AlmaAPIError: Base exception for API errors
 #   - AlmaValidationError: Exception for validation failures
 #   - AsyncAlmaAPIClient: async client for GET/POST/PUT/DELETE (almaapitk[async])
+#   - bulk_call / bulk_call_async: one operation over many items, paced (#283)
 #
 #   Domains (new in v0.2.0):
 #   - Admin: Set management (BIB_MMS and USER sets)
@@ -81,6 +82,13 @@ __all__ = [
     "AlmaValidationError",
     # Async client (issue #282; needs the ``async`` extra to construct)
     "AsyncAlmaAPIClient",
+    # Bulk runner over the async client (issue #283)
+    "bulk_call",
+    "bulk_call_async",
+    "BulkResult",
+    "BulkSuccess",
+    "BulkError",
+    "BulkCallError",
     # Typed AlmaAPIError subclasses (issue #9)
     "AlmaAuthenticationError",
     "AlmaRateLimitError",
@@ -128,6 +136,13 @@ _lazy_imports = {
     "AlmaValidationError": ("almaapitk._internal", "AlmaValidationError"),
     # Async client (issue #282). The module imports without aiohttp.
     "AsyncAlmaAPIClient": ("almaapitk.aio", "AsyncAlmaAPIClient"),
+    # Bulk runner (issue #283)
+    "bulk_call": ("almaapitk.aio", "bulk_call"),
+    "bulk_call_async": ("almaapitk.aio", "bulk_call_async"),
+    "BulkResult": ("almaapitk.aio", "BulkResult"),
+    "BulkSuccess": ("almaapitk.aio", "BulkSuccess"),
+    "BulkError": ("almaapitk.aio", "BulkError"),
+    "BulkCallError": ("almaapitk.aio", "BulkCallError"),
     # Typed AlmaAPIError subclasses (issue #9)
     "AlmaAuthenticationError": ("almaapitk._internal", "AlmaAuthenticationError"),
     "AlmaRateLimitError": ("almaapitk._internal", "AlmaRateLimitError"),

@@ -217,6 +217,15 @@ class TestPublicAPIContract(unittest.TestCase):
         self.assertIs(AsyncAlmaAPIClient, from_module)
         self.assertTrue(callable(AsyncAlmaAPIClient))
 
+    def test_bulk_call_importable_and_in_all(self):
+        """bulk_call and its result types are exported from almaapitk.aio (issue #283)."""
+        import almaapitk
+        import almaapitk.aio as aio
+        for name in ('bulk_call', 'bulk_call_async', 'BulkResult',
+                     'BulkSuccess', 'BulkError', 'BulkCallError'):
+            self.assertIn(name, almaapitk.__all__)
+            self.assertIs(getattr(almaapitk, name), getattr(aio, name))
+
     @unittest.skip(
         "Electronic is deferred from the public API surface until its "
         "e-collection/e-service/portfolio endpoints land (#67-69). The class "

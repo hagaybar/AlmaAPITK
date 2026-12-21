@@ -200,7 +200,9 @@ rows = analytics.fetch_report_rows(report_path, should_stop=job.is_cancelled)
 errors as `AlmaAPIClient`, with `await client.get(...)` / `post` / `put` / `delete`, so a job can
 run many calls concurrently. A GET is retried on 429 and server errors; writes are never retried
 unless you pass `retry_writes=True`. It does not pace itself: keep calls in flight under Alma's
-limits. Guide: `docs/site/guides/async-client.md`.
+limits, or use `bulk_call(client, items, operation)`, which runs one operation over many items
+from plain sync code, paced under Alma's limits, and returns each success and each failure (with
+its tracking ID) in input order. Guide: `docs/site/guides/async-client.md`.
 
 ### Alma Lab: test API calls and keep evidence
 

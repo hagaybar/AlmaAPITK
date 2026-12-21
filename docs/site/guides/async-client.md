@@ -94,12 +94,14 @@ for err in result.errors:            # in input order
 - **Pace.** Every request the operations send, retries included, is spaced to
   `throttle_rps` per second: by default 25 in production and 8 in Sandbox, and never above
   Alma's 50 / 10 (a higher value is refused). The per-minute limit (1500 / 300) is kept too,
-  so a long Sandbox run settles at 5 per second. Alma counts all of an institution's jobs
+  so a long Sandbox run settles at 5 per second. The client remembers its last minute of
+  requests, so several runs one after another on the same client share that limit. Alma counts all of an institution's jobs
   together, so leave room when other jobs run at the same time.
 - **Concurrency.** At most `max_concurrency` operations run at once (default 10).
 - **Retries.** As in the client: GETs are retried on 429 and server errors; writes are not.
-  `retry_writes=True` turns write retries on for this run only, for writes that are safe to
-  repeat.
+  `retry_writes=True` turns write retries on for this run only, and only for the client
+  given to `bulk_call` (another client used inside the operation keeps its own setting), for
+  writes that are safe to repeat.
 - **The client.** `bulk_call` opens and closes its connection pool itself; the client stays
   usable for another run. Inside async code (a running event loop, e.g. Jupyter), use
   `await bulk_call_async(...)`, which takes the same arguments.

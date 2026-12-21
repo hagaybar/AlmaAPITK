@@ -4,6 +4,7 @@ HTTP is mocked with ``aioresponses``; the sleep and clock used by the retry
 wait and the pacer are patched, so nothing waits for real.
 """
 import asyncio
+import collections
 import re
 from unittest.mock import patch
 
@@ -193,7 +194,7 @@ def test_default_pace_spaces_requests_by_environment(clock):
 
 def test_pacer_never_exceeds_the_per_minute_limit(clock):
     async def run():
-        pacer = _Pacer(rps=10, per_minute=5)
+        pacer = _Pacer(rps=10, history=collections.deque(maxlen=5))
         starts = []
         for _ in range(7):
             await pacer.wait()
@@ -372,7 +373,7 @@ def test_pacer_spaces_requests_after_an_event_loop_stall(clock):
 
     async def run():
         gate["open"] = asyncio.Event()
-        pacer = _Pacer(rps=10, per_minute=300)
+        pacer = _Pacer(rps=10, history=collections.deque(maxlen=300))
         starts = []
 
         async def one():
@@ -405,3 +406,40 @@ def test_raise_mode_leaves_unread_rows_in_the_iterator(clock):
     with pytest.raises(BulkCallError):
         bulk_call(_client(), rows, op, on_error="raise", max_concurrency=1)
     assert list(rows) == [2, 3, 4, 5]
+
+
+def test_back_to_back_runs_share_the_per_minute_limit(clock):
+    """Codex review on PR #337: two 200-item Sandbox runs on one client must
+    not send 400 requests within a minute (Sandbox allows 300)."""
+    client = _client("SANDBOX")
+    any_bib = re.compile(re.escape(f"{_BASE}/almaws/v1/bibs/") + r".*")
+    for start in (0, 200):
+        with aioresponses() as m:
+            m.get(any_bib, payload={}, headers=_JSON, repeat=True)
+            result = bulk_call(client, range(start, start + 200), _fetch)
+        assert len(result.successes) == 200
+    assert len(client._pace_history) == 300
+    # Request 1 started at 1000.0; request 301 had to wait until 1060.0.
+    assert clock["now"] >= 1060.0 - 1e-9
+
+
+def test_run_retry_writes_does_not_reach_another_client(clock):
+    """Codex review on PR #337: a second client used inside the operation
+    keeps its own retry_writes=False."""
+    async def run():
+        batch_client = _client()
+        other_client = _client(retry_writes=False)
+
+        async def op(c, n):
+            return await other_client.post("almaws/v1/bibs/bib_0", data={})
+
+        with aioresponses() as m:
+            m.post(_bib_url(0), status=503, payload=_error_body("T503"), headers=_JSON)
+            m.post(_bib_url(0), payload={}, headers=_JSON)
+            result = await bulk_call_async(batch_client, [0], op, retry_writes=True)
+        await batch_client.close()
+        await other_client.close()
+        return result
+
+    result = asyncio.run(run())
+    assert isinstance(result.errors[0].exception, AlmaServerError)

@@ -114,10 +114,12 @@ BACKOFF_MAX = 120.0
 _async_sleep = asyncio.sleep
 # Clock used by the pacer. Module-level so tests can patch it.
 _monotonic = time.monotonic
-# ``retry_writes`` for the tasks of one ``bulk_call`` run. A context variable,
-# not a client attribute, so other code sharing the client is not affected.
-_run_retry_writes: "contextvars.ContextVar[Optional[bool]]" = contextvars.ContextVar(
-    "almaapitk_bulk_retry_writes", default=None)
+# ``retry_writes`` for the tasks of one ``bulk_call`` run, as
+# ``(run's client, value)``. A context variable, not a client attribute, so
+# other code sharing the client is not affected; and it applies only to the
+# run's own client, not to another client an operation happens to use.
+_run_retry_writes: "contextvars.ContextVar[Optional[Tuple[Any, bool]]]" = (
+    contextvars.ContextVar("almaapitk_bulk_retry_writes", default=None))
 
 _MISSING_EXTRA = (
     "AsyncAlmaAPIClient needs aiohttp. Install the async extra: "
@@ -275,6 +277,10 @@ class AsyncAlmaAPIClient:
         # Set by ``bulk_call`` for the length of a run: awaited before every
         # attempt, retries included, so the pace counts real requests.
         self._pacer: Optional["_Pacer"] = None
+        # Start times of this client's paced requests, kept across bulk_call
+        # runs so back-to-back batches still respect the per-minute limit.
+        self._pace_history: "collections.deque[float]" = collections.deque(
+            maxlen=ALMA_PER_MINUTE_LIMITS[self.environment])
 
     def __repr__(self) -> str:
         """Environment only: never the key or headers (issue #256)."""
@@ -397,7 +403,9 @@ class AsyncAlmaAPIClient:
             kwargs["data"] = data
 
         if retry_writes is None:
-            retry_writes = _run_retry_writes.get()
+            run_override = _run_retry_writes.get()
+            if run_override is not None and run_override[0] is self:
+                retry_writes = run_override[1]
         writes_ok = self.retry_writes if retry_writes is None else retry_writes
         retryable = method == "GET" or writes_ok
         forcelist = self._status_forcelist(url)
@@ -553,12 +561,16 @@ class _Pacer:
     recorded is the actual start, read after waking. A stalled event loop
     therefore cannot release several overdue requests together; they still
     leave ``1/rps`` apart.
+
+    ``history`` holds past start times (its ``maxlen`` is the per-minute
+    limit). ``bulk_call`` passes the client's own, so a new run on the same
+    client continues from where the last one left off.
     """
 
-    def __init__(self, rps: float, per_minute: int):
+    def __init__(self, rps: float, history: "collections.deque[float]"):
         self.interval = 1.0 / rps
-        self._next = 0.0
-        self._recent: "collections.deque[float]" = collections.deque(maxlen=per_minute)
+        self._recent = history
+        self._next = history[-1] + self.interval if history else 0.0
         self._lock = asyncio.Lock()
 
     async def wait(self) -> None:
@@ -736,8 +748,9 @@ async def bulk_call_async(
     session = client._session
     if session is not None and getattr(session, "_loop", None) is not asyncio.get_running_loop():
         client._session = None
-    run_token = _run_retry_writes.set(None if retry_writes is None else bool(retry_writes))
-    client._pacer = _Pacer(rps, ALMA_PER_MINUTE_LIMITS[client.environment])
+    run_token = _run_retry_writes.set(
+        None if retry_writes is None else (client, bool(retry_writes)))
+    client._pacer = _Pacer(rps, client._pace_history)
     logger.info("bulk_call started", throttle_rps=rps,
                 max_concurrency=max_concurrency, on_error=on_error)
     start_time = time.time()
@@ -796,8 +809,10 @@ def bulk_call(
 
     Pacing: every HTTP request the operations send, retries included, is
     spaced to at most ``throttle_rps`` per second and Alma's per-minute
-    threshold (1500 production, 300 Sandbox). Alma's limits are per
-    institution, so other jobs running at the same time share them.
+    threshold (1500 production, 300 Sandbox). The client remembers its last
+    minute of requests, so back-to-back runs on it share that limit. Alma's
+    limits are per institution, so other jobs running at the same time
+    share them.
 
     Retries come from the client: a GET is retried on 429 and server errors;
     POST, PUT and DELETE are not, unless ``retry_writes=True`` (here, for the

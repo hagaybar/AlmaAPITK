@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
   forever on such a list, or hand the same records back many times. It now raises `AlmaAPIError`,
   naming the endpoint and the offset, as soon as a page holds the same records as the page before
   it; none of the repeated records are handed back. Normal walks are unchanged.
+- **A report that keeps sending the same page is stopped** (#314): the stall guard in
+  `Analytics.fetch_report_rows` only noticed empty pages, so a report that kept answering with
+  the same full page was fetched forever. It now raises `AlmaAnalyticsStalledError` when
+  `max_repeated_pages` identical pages arrive in a row (new keyword argument, default 5, at
+  least 2). Up to four identical pages in a row are kept as real data. Reports that make
+  progress, including those that reuse one token on every page, are unchanged.
 
 ## [0.8.0] — 2026-12-21
 

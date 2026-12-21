@@ -1,3 +1,7 @@
+---
+description: "Call any Alma REST endpoint that AlmaAPITK does not wrap, with the same authentication, retries and error handling, using raw_request."
+---
+
 # Raw requests
 
 `AlmaAPIClient.raw_request()` calls any Alma REST path, including endpoints almaapitk

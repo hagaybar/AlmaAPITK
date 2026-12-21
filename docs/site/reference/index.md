@@ -1,3 +1,7 @@
+---
+description: "AlmaAPITK API reference: the client, exceptions and every Alma area class, with their methods, arguments and return values."
+---
+
 # API Reference
 
 Everything below is generated directly from the source docstrings, so it

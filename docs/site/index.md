@@ -1,3 +1,7 @@
+---
+description: "AlmaAPITK, a Python client library for the Ex Libris Alma REST APIs: what it covers, how to install it and where to start."
+---
+
 # AlmaAPITK
 
 **A Python toolkit for the Ex Libris Alma ILS REST API.**

@@ -1740,6 +1740,10 @@ class AlmaAPIClient:
                 negative / non-int.
             AlmaAPIError: Surfaces verbatim from the underlying
                 ``self.get`` call when a page fetch fails.
+                Also raised when a page holds the same records as the
+                page before it (an endpoint that ignores ``limit`` /
+                ``offset``, #315); the message names the endpoint and the
+                offset, and no record from the repeated page is yielded.
 
         Pattern source: GitHub issue #11 (API: add iter_paged()
         generator at the client level).
@@ -1780,6 +1784,7 @@ class AlmaAPIClient:
 
         offset = 0
         yielded = 0
+        previous_items: Optional[list] = None
         # Snapshot the caller-supplied params once; per-page kwargs are
         # built by overlaying ``limit``/``offset`` so pagination state
         # cannot leak back into the caller's dict between iterations.
@@ -1801,6 +1806,19 @@ class AlmaAPIClient:
                     items = [items]
             else:
                 items = []
+
+            # Some Alma lists ignore ``limit``/``offset`` and send the same
+            # records every time (#315). A page identical to the one before
+            # it means the walk is not moving: stop before handing any of
+            # its records back, rather than loop forever or repeat them.
+            if items and items == previous_items:
+                raise AlmaAPIError(
+                    f"Alma returned the same page again for {endpoint} at "
+                    f"offset {offset}; the endpoint appears to ignore "
+                    "limit/offset, so the walk was stopped to avoid "
+                    "repeating records."
+                )
+            previous_items = items
 
             for item in items:
                 if max_records is not None and yielded >= max_records:

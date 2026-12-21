@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
   failure never stops the batch (`on_error` `collect`, `skip` or `raise`). Every request is
   paced, retries included: default 25/sec in production and 8/sec in Sandbox, never above
   Alma's published 50/sec and 10/sec, and within its per-minute limits (1500 / 300). GETs are
-  retried as the client does; writes only with `retry_writes=True`. `bulk_call_async` is the
+  retried as the client does; writes only when the client or the call has `retry_writes=True`
+  (`bulk_call` has no switch of its own; `retry_writes` must be a real `True` or `False`, so a
+  string such as `"false"` is refused). `bulk_call_async` is the
   awaitable form. Guide: `docs/site/guides/async-client.md`.
 
 - **An async client for many Alma calls at once** (#282): `AsyncAlmaAPIClient` (module

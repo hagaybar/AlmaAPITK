@@ -229,10 +229,16 @@ def test_writes_are_not_retried_unless_opted_in(clock):
     with aioresponses() as m:
         m.post(_bib_url(0), status=503, payload=_error_body("T503"), headers=_JSON)
         m.post(_bib_url(0), payload={"n": 0}, headers=_JSON)
-        client = _client()
-        result = bulk_call(client, [0], _create, retry_writes=True)
+        result = bulk_call(_client(retry_writes=True), [0], _create)
     assert result.errors == [] and result.successes[0].result == {"n": 0}
-    assert client.retry_writes is False  # restored after the run
+
+
+def test_bulk_call_has_no_write_retry_switch_of_its_own():
+    """Codex review on PR #337 (rounds 1, 2, 4, 5): a per-run override kept
+    leaking to other callers, other clients, late tasks and bad values. The
+    opt-in lives on the client or the call only."""
+    with pytest.raises(TypeError):
+        bulk_call(_client(), [0], _create, retry_writes=True)
 
 
 def test_client_stays_usable_for_a_second_run(clock):
@@ -356,30 +362,6 @@ def test_bulk_call_async_reuses_the_session_of_its_own_loop(clock):
     assert len(asyncio.run(run()).successes) == 1
 
 
-def test_run_retry_writes_does_not_leak_to_other_callers(clock):
-    async def run():
-        client = _client()
-        outside = {}
-
-        async def other_caller():
-            try:
-                await client.post("almaws/v1/bibs/bib_9", data={})
-            except AlmaServerError as exc:
-                outside["error"] = exc
-
-        with aioresponses() as m:
-            m.post(_bib_url(9), status=503, payload=_error_body("T503"), headers=_JSON)
-            m.post(_bib_url(9), payload={}, headers=_JSON)
-            other = asyncio.create_task(other_caller())
-            await bulk_call_async(client, [0], lambda c, n: asyncio.sleep(0, n),
-                                  retry_writes=True)
-            await other
-        await client.close()
-        return outside
-
-    outside = asyncio.run(run())
-    assert isinstance(outside.get("error"), AlmaServerError)  # not retried
-
 
 def test_pacer_spaces_requests_after_an_event_loop_stall(clock):
     """Codex review on PR #337: overdue reservations must not send together."""
@@ -442,27 +424,6 @@ def test_back_to_back_runs_share_the_per_minute_limit(clock):
     assert clock["now"] >= 1060.0 - 1e-9
 
 
-def test_run_retry_writes_does_not_reach_another_client(clock):
-    """Codex review on PR #337: a second client used inside the operation
-    keeps its own retry_writes=False."""
-    async def run():
-        batch_client = _client()
-        other_client = _client(retry_writes=False)
-
-        async def op(c, n):
-            return await other_client.post("almaws/v1/bibs/bib_0", data={})
-
-        with aioresponses() as m:
-            m.post(_bib_url(0), status=503, payload=_error_body("T503"), headers=_JSON)
-            m.post(_bib_url(0), payload={}, headers=_JSON)
-            result = await bulk_call_async(batch_client, [0], op, retry_writes=True)
-        await batch_client.close()
-        await other_client.close()
-        return result
-
-    result = asyncio.run(run())
-    assert isinstance(result.errors[0].exception, AlmaServerError)
-
 
 @pytest.mark.parametrize("status", [301, 307, 308])
 def test_redirect_is_not_followed(clock, status):
@@ -480,37 +441,3 @@ def test_redirect_is_not_followed(clock, status):
     assert error.exception.status_code == status
     assert "redirect" in str(error.exception)
     assert len(sent) == 1
-
-
-def test_background_task_does_not_keep_the_run_retry_override(clock):
-    """Codex review on PR #337: a task spawned by an operation keeps a copy
-    of the context; once the run has returned, its POST must not retry."""
-    async def run():
-        client = _client()
-        release = asyncio.Event()
-        outcome = {}
-
-        async def late_post():
-            await release.wait()
-            try:
-                await client.post("almaws/v1/bibs/bib_0", data={})
-            except AlmaServerError as exc:
-                outcome["error"] = exc
-
-        background = []
-
-        async def op(c, n):
-            background.append(asyncio.create_task(late_post()))
-            return n
-
-        with aioresponses() as m:
-            m.post(_bib_url(0), status=503, payload=_error_body("T503"), headers=_JSON)
-            m.post(_bib_url(0), payload={}, headers=_JSON)
-            await bulk_call_async(client, [0], op, retry_writes=True)
-            release.set()  # the run has returned; now the POST goes out
-            await background[0]
-        await client.close()
-        return outcome
-
-    outcome = asyncio.run(run())
-    assert isinstance(outcome.get("error"), AlmaServerError)  # not retried

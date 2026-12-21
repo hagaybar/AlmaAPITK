@@ -60,7 +60,6 @@ from __future__ import annotations
 
 import asyncio
 import collections
-import contextvars
 import email.utils
 import inspect
 import time
@@ -116,29 +115,19 @@ _async_sleep = asyncio.sleep
 _monotonic = time.monotonic
 
 
-class _RunRetryWrites:
-    """``retry_writes`` for one ``bulk_call`` run.
+def _strict_retry_writes(value: Any, *, allow_none: bool) -> Optional[bool]:
+    """Accept only a real ``True`` / ``False`` (or ``None`` per call).
 
-    Held in a context variable, not a client attribute, so other code
-    sharing the client is not affected. It applies only to the run's own
-    ``client``, and only while the run is ``active``: a task an operation
-    spawned keeps a copy of the context, and must not retry writes after
-    the run has returned.
+    A write retry can repeat a POST, so it must be a deliberate opt-in:
+    a string such as ``"false"`` from a config file is refused, not read
+    as true.
     """
+    if value is True or value is False or (allow_none and value is None):
+        return value
+    allowed = "True, False or None" if allow_none else "True or False"
+    raise AlmaValidationError(
+        f"retry_writes must be {allowed}, got {type(value).__name__} {value!r}")
 
-    __slots__ = ("client", "value", "active")
-
-    def __init__(self, client: Any, value: bool):
-        self.client = client
-        self.value = value
-        self.active = True
-
-    def applies_to(self, client: Any) -> bool:
-        return self.active and self.client is client
-
-
-_run_retry_writes: "contextvars.ContextVar[Optional[_RunRetryWrites]]" = (
-    contextvars.ContextVar("almaapitk_bulk_retry_writes", default=None))
 
 _MISSING_EXTRA = (
     "AsyncAlmaAPIClient needs aiohttp. Install the async extra: "
@@ -267,12 +256,15 @@ class AsyncAlmaAPIClient:
                 ``CA``, ``CN``); ignored when ``host`` is given.
             host: Full base URL, overriding ``region``.
             retry_writes: Also retry POST, PUT and DELETE on 429 and server
-                errors. Off by default: a retried write can act twice.
+                errors. Off by default: a retried write can act twice. Must
+                be ``True`` or ``False``; anything else (e.g. the string
+                ``"false"``) is refused.
 
         Raises:
             ImportError: If aiohttp is not installed (the ``async`` extra).
             AlmaValidationError: For a bad ``max_retries``,
-                ``backoff_factor``, ``timeout`` or ``region``.
+                ``backoff_factor``, ``timeout``, ``region`` or
+                ``retry_writes``.
             CredentialError: If no API key is found.
             ValueError: If ``environment`` is not SANDBOX or PRODUCTION.
         """
@@ -285,7 +277,7 @@ class AsyncAlmaAPIClient:
         self._validate_retry_kwargs(max_retries, backoff_factor)
         self.max_retries = max_retries
         self.backoff_factor = backoff_factor
-        self.retry_writes = bool(retry_writes)
+        self.retry_writes = _strict_retry_writes(retry_writes, allow_none=False)
         self._region = region
         self._host_override = host
         self.logger = get_logger("api_client", environment=self.environment)
@@ -425,10 +417,7 @@ class AsyncAlmaAPIClient:
         elif data is not None:
             kwargs["data"] = data
 
-        if retry_writes is None:
-            run_override = _run_retry_writes.get()
-            if run_override is not None and run_override.applies_to(self):
-                retry_writes = run_override.value
+        _strict_retry_writes(retry_writes, allow_none=True)
         writes_ok = self.retry_writes if retry_writes is None else retry_writes
         retryable = method == "GET" or writes_ok
         forcelist = self._status_forcelist(url)
@@ -737,7 +726,6 @@ async def bulk_call_async(
     throttle_rps: Optional[float] = None,
     max_concurrency: int = DEFAULT_BULK_CONCURRENCY,
     on_error: str = "collect",
-    retry_writes: Optional[bool] = None,
 ) -> BulkResult:
     """Awaitable form of :func:`bulk_call`, for code already inside an
     event loop. Same arguments and result; the caller keeps owning the
@@ -797,15 +785,11 @@ async def bulk_call_async(
             result.successes.append(BulkSuccess(index, item, value))
 
     _refuse_foreign_session(client, asyncio.get_running_loop())
-    run_override = (None if retry_writes is None
-                    else _RunRetryWrites(client, bool(retry_writes)))
-    run_token = _run_retry_writes.set(run_override)
     client._pacer = _Pacer(rps, client._pace_history)
     logger.info("bulk_call started", throttle_rps=rps,
                 max_concurrency=max_concurrency, on_error=on_error)
     start_time = time.time()
     try:
-        # Tasks copy the current context, so they see this run's retry_writes.
         tasks = [asyncio.create_task(worker()) for _ in range(max_concurrency)]
         try:
             await asyncio.gather(*tasks)
@@ -816,9 +800,6 @@ async def bulk_call_async(
             raise
     finally:
         client._pacer = None
-        if run_override is not None:
-            run_override.active = False  # tasks that outlive the run lose it
-        _run_retry_writes.reset(run_token)
 
     if misuse is not None:
         raise misuse
@@ -845,7 +826,6 @@ def bulk_call(
     throttle_rps: Optional[float] = None,
     max_concurrency: int = DEFAULT_BULK_CONCURRENCY,
     on_error: str = "collect",
-    retry_writes: Optional[bool] = None,
 ) -> BulkResult:
     """Run ``operation`` over every item, several at once, from plain sync code.
 
@@ -867,8 +847,10 @@ def bulk_call(
     share them.
 
     Retries come from the client: a GET is retried on 429 and server errors;
-    POST, PUT and DELETE are not, unless ``retry_writes=True`` (here, for the
-    run, or on the client). A retried write can act twice.
+    POST, PUT and DELETE are not, unless the client was built with
+    ``retry_writes=True`` or the operation passes ``retry_writes=True`` on its
+    own call. ``bulk_call`` has no switch of its own. A retried write can act
+    twice.
 
     Args:
         client: An :class:`AsyncAlmaAPIClient`. Its HTTP session is opened
@@ -885,10 +867,6 @@ def bulk_call(
             (counted in ``result.skipped``); ``"raise"`` starts no new item
             after the first failure, lets those in flight finish, then raises
             :class:`BulkCallError` carrying the partial result.
-        retry_writes: ``True`` or ``False`` overrides the client's
-            ``retry_writes`` for the calls this run's operations make (a
-            ``retry_writes=`` passed on a call still wins); ``None`` keeps
-            the client's. Other code using the same client is not affected.
 
     Returns:
         BulkResult: ``successes`` and ``errors`` in input order. Each error
@@ -922,7 +900,6 @@ def bulk_call(
             return await bulk_call_async(
                 client, items, operation, throttle_rps=throttle_rps,
                 max_concurrency=max_concurrency, on_error=on_error,
-                retry_writes=retry_writes,
             )
         finally:
             await client._release_session()

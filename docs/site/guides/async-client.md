@@ -101,9 +101,9 @@ for err in result.errors:            # in input order
   together, so leave room when other jobs run at the same time.
 - **Concurrency.** At most `max_concurrency` operations run at once (default 10).
 - **Retries.** As in the client: GETs are retried on 429 and server errors; writes are not.
-  `retry_writes=True` turns write retries on for this run only, and only for the client
-  given to `bulk_call` (another client used inside the operation keeps its own setting), for
-  writes that are safe to repeat.
+  `bulk_call` has no switch of its own: for writes that are safe to repeat, build the client
+  with `retry_writes=True` or pass `retry_writes=True` on the call inside the operation. Only a
+  real `True` or `False` is accepted; a string such as `"false"` is refused.
 - **The client.** `bulk_call` opens and closes its connection pool itself; the client stays
   usable for another run. A client whose pool is still open from another event loop is refused
   with `RuntimeError` (close it there, or use a fresh client). Inside async code (a running event loop, e.g. Jupyter), use

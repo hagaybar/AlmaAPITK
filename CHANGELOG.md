@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Walking a paged list never drops records without saying so** (#316):
+  `AlmaAPIClient.iter_paged` now moves on by the records it actually received, so a
+  `page_size` above an endpoint's per-page cap no longer skips records. When a walk ends
+  before the reported `total_record_count` after some records, a WARNING gives both numbers
+  and the endpoint, and the records are returned. When no record came at all although the
+  total is above zero (for example a mistyped `record_key`), `AlmaAPIError` is raised.
+  Normal walks make the same requests as before.
+
 ## [0.8.0] — 2026-12-21
 
 ### Upgrading from 0.7.0

@@ -1739,7 +1739,11 @@ class AlmaAPIClient:
                 is non-positive / non-int, or ``max_records`` is
                 negative / non-int.
             AlmaAPIError: Surfaces verbatim from the underlying
-                ``self.get`` call when a page fetch fails.
+                ``self.get`` call when a page fetch fails. Also raised
+                when ``record_key`` is given, the reported
+                ``total_record_count`` is above zero and no record came
+                at all (e.g. a mistyped ``record_key``). A walk that ends
+                short after some records logs a WARNING instead (#316).
 
         Pattern source: GitHub issue #11 (API: add iter_paged()
         generator at the client level).
@@ -1814,18 +1818,49 @@ class AlmaAPIClient:
                 return
 
             total = body.get("total_record_count", 0) or 0
-            offset += page_size
+            # Advance by the records actually received, not by
+            # ``page_size``: a server that caps a page below the asked
+            # size would otherwise make the walk skip records (#316).
+            offset += len(items)
             # Stop conditions:
-            # 1. The page came back empty.
+            # 1. The page came back empty. Short of a reported total,
+            #    that is reported: an error when nothing came at all
+            #    (e.g. a mistyped ``record_key``), a WARNING otherwise,
+            #    since records can disappear during a long walk (#316).
             # 2. With a reported total_record_count: we've walked past it.
             # 3. Without one (absent or 0): the page came back short.
             #    A full page means there may be more (#173).
             if not items:
+                if record_key and total > 0 and offset < total:
+                    self._report_short_walk(
+                        endpoint, record_key, offset, total
+                    )
                 return
             if total > 0 and offset >= total:
                 return
             if total <= 0 and len(items) < page_size:
                 return
+
+    def _report_short_walk(
+        self, endpoint: str, record_key: str, received: int, total: int
+    ) -> None:
+        """Report an ``iter_paged`` walk that ended before the total (#316).
+
+        Raises ``AlmaAPIError`` when no record came at all; otherwise logs
+        a WARNING with both numbers and the endpoint.
+        """
+        if received == 0:
+            raise AlmaAPIError(
+                f"Paged walk of {endpoint} returned no records under "
+                f"{record_key!r} although total_record_count is {total}"
+            )
+        self.logger.warning(
+            "Paged walk ended before the reported total",
+            endpoint=endpoint,
+            record_key=record_key,
+            received=received,
+            total_record_count=total,
+        )
 
     def test_connection(self) -> bool:
         """

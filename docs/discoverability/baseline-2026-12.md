@@ -1,0 +1,63 @@
+# Search-visibility baseline, December 2026
+
+The "before" picture for the discoverability work (#339, child #340). Re-run the same queries,
+with the same method, after the Phase 1–3 changes have been live and indexed for 6–8 weeks.
+
+## Method
+
+- **Date:** 2026-12-21.
+- **Tool:** the web search tool of a Claude Code session (US results). The engine behind it is not
+  disclosed, so this is one engine, one day, one location.
+- **Reading a result:** rank = position of the first AlmaAPITK page (PyPI, GitHub or the docs site)
+  in the returned link list; "not found" = absent from the list (10–20 links per query).
+- **Not measured here:** whether an AI agent would discover, choose or correctly use AlmaAPITK.
+  That is the benchmark (#339, §15), a separate baseline.
+
+## Earlier observation (for context, different environment)
+
+An exploratory run earlier in December 2026, in another environment, reported: "Ex Libris Alma API
+Python client github" outside the top 10; "site:pypi.org Ex Libris Alma API python" outside the
+top 10; "python script Alma API retrieve holdings by MMS ID" 3rd; "python Alma API create resource
+sharing borrowing request" 8th; "Alma analytics API python pagination resumption token" outside the
+top 10; "python ex libris alma api update MARC pymarc" outside the top 10; "almaapitk" 1st. Several
+of these differ sharply from the results below, which is the main lesson: a single snapshot is noisy.
+
+## Results
+
+| # | Query | AlmaAPITK | What ranked instead / notes |
+|---|---|---|---|
+| 1 | Ex Libris Alma API Python client github | 1 (PyPI) | Then jhu alma-api, almonaut, almapy, almapipy, python-alma-sdk |
+| 2 | site:pypi.org Ex Libris Alma API python | 1 (PyPI) | almapy, almapipy, almonaut, almar, almapiwrapper |
+| 3 | python script Alma API retrieve holdings by MMS ID | not found | Ex Libris Ideas, library wikis, a 2015 blog; no Python library |
+| 4 | python Alma API create resource sharing borrowing request | not found | Only Ex Libris staff documentation |
+| 5 | Alma analytics API python pagination resumption token | not found | No Alma-specific Python answer at all (an open niche) |
+| 6 | python ex libris alma api update MARC pymarc | 5 (PyPI) | almar, a Code4Lib article, almapy |
+| 7 | almaapitk | not found | Results about Almaty; the exact name is not matched |
+| 8 | python Alma API get item by barcode | not found | Library wikis, a Ruby gem, almapi-wrapper docs |
+| 9 | Alma API python sets add members itemized set | not found | almapi-wrapper docs, library guides |
+| 10 | python Alma users API update email bulk | not found | Alma UI documentation, other vendors |
+| 11 | Alma API python library rate limit 429 retry | 9 (PyPI) | almapy 1st, whose page describes rate limiting and retries; the AlmaAPITK snippet showed no retry or 429 logic, although the library has both |
+
+## What it suggests (to test, not conclusions)
+
+- Generic "Alma Python client" queries already find the PyPI page. Task queries (holdings, barcode,
+  sets, borrowing requests, Analytics paging) find no AlmaAPITK page, even where the library does
+  exactly that task. This supports task-shaped recipe pages (#339, W1).
+- The PyPI page (the README) does not mention retries, rate limits or Analytics paging, so a search
+  snippet cannot show them. This supports the README task table (#339, W2).
+- The exact name was not matched by this engine, so even someone told the name may not find it by
+  search; PyPI and GitHub metadata (#339, W3) matter for name lookups too.
+
+## Query list (fixed; reuse word for word)
+
+1. Ex Libris Alma API Python client github
+2. site:pypi.org Ex Libris Alma API python
+3. python script Alma API retrieve holdings by MMS ID
+4. python Alma API create resource sharing borrowing request
+5. Alma analytics API python pagination resumption token
+6. python ex libris alma api update MARC pymarc
+7. almaapitk
+8. python Alma API get item by barcode
+9. Alma API python sets add members itemized set
+10. python Alma users API update email bulk
+11. Alma API python library rate limit 429 retry

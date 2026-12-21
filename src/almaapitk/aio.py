@@ -83,9 +83,6 @@ __all__ = ["AsyncAlmaAPIClient", "BACKOFF_MAX"]
 #: Longest exponential-backoff wait between retries, in seconds (urllib3's own cap).
 BACKOFF_MAX = 120.0
 
-#: Statuses whose ``Retry-After`` header is honoured (urllib3's set).
-_RETRY_AFTER_STATUSES = frozenset({413, 429, 503})
-
 # Sleep used between retries. Module-level so tests can patch it.
 _async_sleep = asyncio.sleep
 
@@ -292,11 +289,15 @@ class AsyncAlmaAPIClient:
 
     def _retry_wait(self, attempt: int, headers: Any = None,
                     status: Optional[int] = None) -> float:
-        """Seconds to wait before retry number ``attempt + 1``."""
-        if status in _RETRY_AFTER_STATUSES:
-            hinted = _retry_after_seconds(headers)
-            if hinted is not None:
-                return min(hinted, DEFAULT_RETRY_AFTER_MAX)
+        """Seconds to wait before retry number ``attempt + 1``.
+
+        A ``Retry-After`` header is followed on every retried status (429,
+        500, 502, 503, 504), not only urllib3's 413/429/503: when Alma asks
+        for a wait, the async client never comes back sooner.
+        """
+        hinted = _retry_after_seconds(headers)
+        if hinted is not None:
+            return min(hinted, DEFAULT_RETRY_AFTER_MAX)
         return min(self.backoff_factor * (2 ** attempt), BACKOFF_MAX)
 
     async def _send(self, method: str, url: str, kwargs: Dict[str, Any]) -> _BufferedResponse:

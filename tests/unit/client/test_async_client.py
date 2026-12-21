@@ -430,3 +430,12 @@ def test_cut_off_body_on_write_is_not_resent(no_proxy, sleeps):
     requests_seen, _ = _run_against_truncating_server("post")
     assert requests_seen == ["POST"]
     assert sleeps == []
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+def test_retry_after_honoured_on_every_retried_server_error(status, sleeps):
+    with aioresponses() as m:
+        m.get(_BIB_URL, status=status, headers={"Retry-After": "60"})
+        m.get(_BIB_URL, payload={"ok": 1}, headers=_JSON)
+        assert _run(lambda c: c.get(_BIB)).data == {"ok": 1}
+    assert sleeps == [60.0]

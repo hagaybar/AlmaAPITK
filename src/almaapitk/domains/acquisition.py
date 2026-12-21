@@ -2282,79 +2282,73 @@ class Acquisitions:
             query = f"pol_number~{pol_id}"
 
             try:
-                # Use the list invoices endpoint with POL number query
-                endpoint = "almaws/v1/acq/invoices"
-                params = {
-                    "q": query,
-                    "limit": 100  # Should cover most cases
-                }
+                # List invoices endpoint with POL number query, all pages
+                invoices = list(self.client.iter_paged(
+                    "almaws/v1/acq/invoices",
+                    params={"q": query},
+                    record_key="invoice",
+                ))
+                self.logger.debug(f"  Found {len(invoices)} invoice(s) containing POL {pol_id}")
 
-                response = self.client.get(endpoint, params=params)
+                # Get detailed line information for each invoice
+                for invoice in invoices:
+                    invoice_id = invoice.get('id')
+                    invoice_number = invoice.get('number')
+                    invoice_status = invoice.get('invoice_status', {}).get('value', 'N/A')
 
-                if response.success:
-                    data = response.json()
-                    invoices = data.get('invoice', [])
+                    # Extract payment status from invoice
+                    payment_info = invoice.get('payment', {})
+                    payment_status = payment_info.get('payment_status', {}).get('value', 'UNKNOWN')
 
-                    if invoices:
-                        self.logger.debug(f"  Found {len(invoices)} invoice(s) containing POL {pol_id}")
+                    # Extract approval status
+                    approval_status = invoice.get('invoice_approval_status', {}).get('value', 'N/A')
 
-                        # Get detailed line information for each invoice
-                        for invoice in invoices:
-                            invoice_id = invoice.get('id')
-                            invoice_number = invoice.get('number')
-                            invoice_status = invoice.get('invoice_status', {}).get('value', 'N/A')
+                    if not invoice_id:
+                        raise AlmaAPIError(
+                            f"Could not check if POL {pol_id} is invoiced: "
+                            "the search returned an invoice without an ID"
+                        )
 
-                            # Extract payment status from invoice
-                            payment_info = invoice.get('payment', {})
-                            payment_status = payment_info.get('payment_status', {}).get('value', 'UNKNOWN')
-
-                            # Extract approval status
-                            approval_status = invoice.get('invoice_approval_status', {}).get('value', 'N/A')
-
-                            # Get lines to find the specific line for this POL
-                            lines = self.get_invoice_lines(invoice_id)
-
-                            # Find line(s) matching our POL
-                            for line in lines:
-                                line_pol = line.get('po_line')
-                                if line_pol == pol_id:
-                                    # Found matching line!
-                                    result['is_invoiced'] = True
-                                    result['invoice_count'] += 1
-
-                                    # Extract price information
-                                    price = line.get('price', {})
-                                    if isinstance(price, dict):
-                                        amount = price.get('sum', 'N/A')
-                                        currency = price.get('currency', {}).get('value', 'N/A')
-                                        amount_display = f"{amount} {currency}"
-                                    else:
-                                        amount_display = str(price)
-
-                                    result['invoices'].append({
-                                        'invoice_id': invoice_id,
-                                        'invoice_number': invoice_number,
-                                        'invoice_status': invoice_status,
-                                        'payment_status': payment_status,
-                                        'approval_status': approval_status,
-                                        'line_id': line.get('id'),
-                                        'amount': amount_display,
-                                        'line_status': line.get('status', {}).get('value', 'N/A')
-                                    })
-                                    self.logger.debug(f"  ⚠️  Found: Invoice {invoice_number} (status: {invoice_status}, payment: {payment_status}) has line for {pol_id}: {amount_display}")
-
-                    if not result['is_invoiced']:
-                        self.logger.debug(f"  ✓ POL {pol_id} is not yet invoiced")
-                    else:
-                        self.logger.debug(f"  ⚠️  POL {pol_id} has {result['invoice_count']} existing invoice line(s)")
-
-                else:
-                    raise AlmaAPIError(
-                        f"Could not check if POL {pol_id} is invoiced: "
-                        f"invoice search returned status {response.status_code}",
-                        status_code=response.status_code,
-                        response=response,
+                    # Every line, not only the first page: the POL may be
+                    # further down a long invoice (issue #320)
+                    lines = self.client.iter_paged(
+                        f"almaws/v1/acq/invoices/{invoice_id}/lines",
+                        record_key="invoice_line",
                     )
+
+                    # Find line(s) matching our POL
+                    for line in lines:
+                        line_pol = line.get('po_line')
+                        if line_pol == pol_id:
+                            # Found matching line!
+                            result['is_invoiced'] = True
+                            result['invoice_count'] += 1
+
+                            # Extract price information
+                            price = line.get('price', {})
+                            if isinstance(price, dict):
+                                amount = price.get('sum', 'N/A')
+                                currency = price.get('currency', {}).get('value', 'N/A')
+                                amount_display = f"{amount} {currency}"
+                            else:
+                                amount_display = str(price)
+
+                            result['invoices'].append({
+                                'invoice_id': invoice_id,
+                                'invoice_number': invoice_number,
+                                'invoice_status': invoice_status,
+                                'payment_status': payment_status,
+                                'approval_status': approval_status,
+                                'line_id': line.get('id'),
+                                'amount': amount_display,
+                                'line_status': line.get('status', {}).get('value', 'N/A')
+                            })
+                            self.logger.debug(f"  ⚠️  Found: Invoice {invoice_number} (status: {invoice_status}, payment: {payment_status}) has line for {pol_id}: {amount_display}")
+
+                if not result['is_invoiced']:
+                    self.logger.debug(f"  ✓ POL {pol_id} is not yet invoiced")
+                else:
+                    self.logger.debug(f"  ⚠️  POL {pol_id} has {result['invoice_count']} existing invoice line(s)")
 
             except AlmaAPIError:
                 raise

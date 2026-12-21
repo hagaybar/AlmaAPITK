@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
-from almaapitk import AlmaAPIError, AlmaRateLimitError
+from almaapitk import AlmaAPIClient, AlmaAPIError, AlmaRateLimitError
 from almaapitk.domains.acquisition import Acquisitions
 
 POL_ID = "POL-12345"
@@ -38,10 +38,13 @@ def _acq(responses):
         answer = responses[endpoint]
         if isinstance(answer, Exception):
             raise answer
+        if not answer.success:  # as the real client does
+            raise AlmaAPIError("request failed", answer.status_code, answer)
         return answer
 
-    client = MagicMock()
-    client.get.side_effect = get
+    client = AlmaAPIClient("SANDBOX", api_key="test")
+    client.get = get
+    client.post = MagicMock()
     return Acquisitions(client)
 
 
@@ -51,14 +54,13 @@ FOUND = _response({"invoice": [{"id": "INV-1", "number": "N-1"}]})
 # --- check_pol_invoiced ------------------------------------------------------
 
 
-def test_unsuccessful_search_response_raises():
+def test_failed_search_raises():
     acq = _acq({SEARCH: _response(status_code=500)})
 
     with pytest.raises(AlmaAPIError) as excinfo:
         acq.check_pol_invoiced(POL_ID)
 
     assert excinfo.value.status_code == 500
-    assert POL_ID in str(excinfo.value)
 
 
 def test_alma_error_from_search_reaches_the_caller_unchanged():

@@ -1,3 +1,7 @@
+---
+description: "How to change AlmaAPITK itself: branches, tests, the rules for issues and pull requests."
+---
+
 # Contributing
 
 Short notes for anyone changing AlmaAPITK itself. The repository's

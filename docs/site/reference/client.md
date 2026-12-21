@@ -1,4 +1,10 @@
+---
+description: "AlmaAPIClient, AlmaResponse and the async client: connection, retries, timeouts, paging and bulk calls for the Alma REST API."
+---
+
 # Client & Response
+
+Source code: [`client/AlmaAPIClient.py`](https://github.com/hagaybar/AlmaAPITK/blob/main/src/almaapitk/client/AlmaAPIClient.py) and [`aio.py`](https://github.com/hagaybar/AlmaAPITK/blob/main/src/almaapitk/aio.py) on GitHub.
 
 ## AlmaAPIClient
 

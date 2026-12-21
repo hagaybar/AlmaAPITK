@@ -1,4 +1,10 @@
+---
+description: "The exceptions AlmaAPITK raises for Alma API errors, with the Alma error codes each one stands for."
+---
+
 # Exceptions
+
+Source code: [`client/AlmaAPIClient.py`](https://github.com/hagaybar/AlmaAPITK/blob/main/src/almaapitk/client/AlmaAPIClient.py) on GitHub.
 
 All exceptions are importable from the top-level `almaapitk` package. Catch the
 base `AlmaAPIError` to handle any API failure, or a specific subclass for

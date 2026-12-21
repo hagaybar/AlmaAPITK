@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Docs: an endpoint map listing every Alma REST operation and the method that calls it, generated
+  from the code (`scripts/build_endpoint_map.py`, kept current by a test). Reference pages no
+  longer embed source code (several times smaller) and link to it instead; every page has its own
+  description (#344).
+
 ### Fixed
 
 - Alma Lab now shows the Alma address for methods that build it with a one-line helper, such as

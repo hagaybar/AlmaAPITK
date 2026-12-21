@@ -1,3 +1,7 @@
+---
+description: "AlmaAPITK masks patron personal data (names, emails, addresses) in everything it logs or prints. How the mask works and what it covers."
+---
+
 # Personal-data mask
 
 almaapitk has **one** mask for personal data (issue #256, building on #142). The

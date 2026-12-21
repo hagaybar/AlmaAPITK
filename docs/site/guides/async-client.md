@@ -1,3 +1,7 @@
+---
+description: "Run many Alma API calls at once from Python with AsyncAlmaAPIClient and bulk_call, paced to stay within Alma's limits."
+---
+
 # Async client
 
 `AsyncAlmaAPIClient` sends many Alma calls at once from one `asyncio` event loop. Use it

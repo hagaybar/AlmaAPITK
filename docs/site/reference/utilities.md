@@ -1,4 +1,10 @@
+---
+description: "Helper utilities in AlmaAPITK: TSV output and citation metadata enrichment for resource-sharing requests."
+---
+
 # Utilities
+
+Source code: [`utils/tsv_generator.py`](https://github.com/hagaybar/AlmaAPITK/blob/main/src/almaapitk/utils/tsv_generator.py) and [`utils/citation_metadata.py`](https://github.com/hagaybar/AlmaAPITK/blob/main/src/almaapitk/utils/citation_metadata.py) on GitHub.
 
 ## TSVGenerator
 

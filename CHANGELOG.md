@@ -34,6 +34,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Fixed
 
+- **Automatic retries show in the log and count toward the pace limit** (#318): when Alma
+  answered 429 or 5xx, the client quietly tried the call again (up to three more times) and
+  logged and counted it once. Each retry now logs a WARNING, "Retrying request", with the method,
+  the endpoint (no host, no query string, no key), the attempt number, the reason (`HTTP 503`, or
+  the error's type) and the wait in seconds. With `rate_limit` set, each retry counts as a request
+  and waits for room in the window before it is sent. How many times and how long the client
+  retries is unchanged. A caller's own `retry=` object works as before; its retries are not
+  logged or counted.
 - **Batch jobs stop early when every remaining item is bound to fail** (#317):
   `Users.process_users_batch`, `Users.bulk_update_emails` and
   `Admin.list_sets(include_member_counts=True)` used to try every item even when Alma had

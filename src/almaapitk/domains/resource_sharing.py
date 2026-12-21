@@ -72,6 +72,10 @@ PARTNER_PROFILE_REQUIREMENTS: Dict[str, Tuple[Optional[str], Tuple[str, ...]]] =
 }
 
 
+#: Path segments that mean "this level" / "one level up" (RFC 3986 5.2.4);
+#: never valid as a partner code.
+_DOT_SEGMENTS = frozenset({".", ".."})
+
 _UNRESERVED = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 )
@@ -544,7 +548,12 @@ class ResourceSharing:
         """
         if not isinstance(partner_code, str) or not partner_code.strip():
             raise AlmaValidationError("partner_code must be a non-empty string")
-        return partner_code.strip()
+        code = partner_code.strip()
+        if code in _DOT_SEGMENTS:
+            # "." and ".." are path steps, not names: once normalised,
+            # .../partners/.. would address the collection or its parent.
+            raise AlmaValidationError(f"partner_code may not be {code!r}")
+        return code
 
     @staticmethod
     def _partner_endpoint(partner_code: str) -> str:
@@ -594,6 +603,13 @@ class ResourceSharing:
         code = details.get("code")
         if not isinstance(code, str) or not code.strip():
             errors.append("partner_details.code is mandatory and must be a non-empty string")
+        elif code != code.strip():
+            errors.append(
+                "partner_details.code may not start or end with whitespace "
+                "(it is sent to Alma as given)"
+            )
+        elif code in _DOT_SEGMENTS:
+            errors.append(f"partner_details.code may not be {code!r}")
 
         status = _code_of(details.get("status"))
         if not _is_missing(status) and str(status) not in PARTNER_STATUSES:
@@ -608,7 +624,7 @@ class ResourceSharing:
             errors.append("partner_details.avg_supply_time must be a whole number of days")
 
         if path_code is not None and isinstance(code, str) and code.strip() \
-                and code.strip() != path_code:
+                and code != path_code:
             errors.append(
                 "partner_details.code must match the partner_code being updated "
                 "(Alma does not allow changing a partner's code)"

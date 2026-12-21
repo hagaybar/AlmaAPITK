@@ -95,3 +95,52 @@ def test_path_segment_matches_urllib_quote(value):
     from almaapitk.domains.resource_sharing import _path_segment
 
     assert _path_segment(value) == quote(value, safe="")
+
+
+# --- PR #334 second review -------------------------------------------------
+# 4. Codes "." and ".." survived validation and encoding unchanged, so path
+#    normalisation could turn DELETE .../partners/.. into a call on the
+#    partners collection or its parent.
+# 5. update_partner("ABC", body with code " ABC ") passed the stripped
+#    comparison but sent the padded code to Alma.
+
+
+@pytest.mark.parametrize("dot_code", [".", "..", " .. ", " . "])
+def test_dot_codes_rejected_before_any_call(rs, client, dot_code):
+    with pytest.raises(AlmaValidationError, match="partner_code"):
+        rs.get_partner(dot_code)
+    with pytest.raises(AlmaValidationError, match="partner_code"):
+        rs.delete_partner(dot_code)
+    with pytest.raises(AlmaValidationError, match="partner_code"):
+        rs.update_partner(dot_code, _partner(code=dot_code.strip()))
+    client.get.assert_not_called()
+    client.put.assert_not_called()
+    client.delete.assert_not_called()
+
+
+@pytest.mark.parametrize("dot_code", [".", ".."])
+def test_dot_codes_rejected_in_create_body(rs, client, dot_code):
+    with pytest.raises(AlmaValidationError, match="partner_details.code"):
+        rs.create_partner(_partner(code=dot_code))
+    client.post.assert_not_called()
+
+
+@pytest.mark.parametrize("padded", [" ABC ", "ABC ", " ABC", "ABC\n"])
+def test_padded_body_code_rejected_on_update(rs, client, padded):
+    with pytest.raises(AlmaValidationError, match="partner_details.code"):
+        rs.update_partner("ABC", _partner(code=padded))
+    client.put.assert_not_called()
+
+
+@pytest.mark.parametrize("padded", [" ABC ", "ABC\t"])
+def test_padded_body_code_rejected_on_create(rs, client, padded):
+    with pytest.raises(AlmaValidationError, match="partner_details.code"):
+        rs.create_partner(_partner(code=padded))
+    client.post.assert_not_called()
+
+
+def test_update_sends_exactly_the_matching_code(rs, client):
+    body = _partner(code="ABC")
+    rs.update_partner(" ABC ", body)
+    client.put.assert_called_once_with("almaws/v1/partners/ABC", data=body)
+    assert body["partner_details"]["code"] == "ABC"

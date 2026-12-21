@@ -104,3 +104,16 @@ def test_empty_string_record_key_raises():
     client = _client(lambda p: {"thing": [{"id": 1}], "total_record_count": 1})
     with pytest.raises(AlmaAPIError):
         list(client.iter_paged("x", record_key=""))
+
+
+def test_short_later_page_without_a_total_does_not_end_the_walk():
+    def serve(params):  # only page 1 reports the total; later pages give 50
+        start = params["offset"]
+        if start == 0:
+            return {"thing": [{"id": i} for i in range(100)],
+                    "total_record_count": 1000}
+        return {"thing": [{"id": i} for i in range(start, min(start + 50, 1000))]}
+    client = _client(serve)
+    got = list(client.iter_paged("x", record_key="thing"))
+    assert [r["id"] for r in got] == list(range(1000))
+    client.logger.warning.assert_not_called()

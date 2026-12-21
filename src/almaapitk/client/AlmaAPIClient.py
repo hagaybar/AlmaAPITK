@@ -1843,9 +1843,11 @@ class AlmaAPIClient:
                         endpoint, record_key, offset, reported_total
                     )
                 return
-            if total > 0 and offset >= total:
+            # Use the last reported total, so a later page that omits
+            # it does not end the walk early (#316).
+            if reported_total > 0 and offset >= reported_total:
                 return
-            if total <= 0 and len(items) < page_size:
+            if reported_total <= 0 and len(items) < page_size:
                 return
 
     def _report_short_walk(

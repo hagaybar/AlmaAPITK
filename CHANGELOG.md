@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-21
+
+### Upgrading from 0.7.0
+
+Calls that used to carry on quietly now raise. Scripts that call these should expect the error:
+
+- `Acquisitions.check_pol_invoiced` raises `AlmaAPIError` when it cannot check (#245); the
+  `search_error` key is gone. `create_invoice_with_lines(check_duplicates=True)` checks before
+  creating anything (#319).
+- `Analytics.fetch_report_rows` raises `AlmaAPIError` when a report breaks off midway (#313).
+- A POST whose answer is lost to a broken connection is no longer resent; the error is raised (#323).
+- `Users.extract_user_emails` entries lost the `type` and `original_entry` keys (#244).
+- Error messages, reprs and log lines are masked for personal data (#256); returned data is not.
+
+Everything else is additive: new options are off by default and existing calls are unchanged.
+
 ### Added
 
 - **Edit several MARC fields in one save** (#19): `BibliographicRecords.get_record_marc(mms_id)`
@@ -68,10 +84,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
   `Acquisitions.check_pol_invoiced` now raises `AlmaAPIError` when the invoice search, or reading
   the lines of an invoice it found, fails. Before, it returned `is_invoiced: False` with a
   `search_error` key, so "could not check" read as "not invoiced"; the `search_error` key is gone.
-  `create_invoice_with_lines(check_duplicates=True)` now stops with `AlmaAPIError` before adding any
-  line when a POL cannot be checked, instead of carrying on; the invoice it already created stays in
-  Alma without lines and its ID is in the error. **Callers that relied on the old result must handle
-  the error.**
+  `create_invoice_with_lines(check_duplicates=True)` now stops with `AlmaAPIError` when a POL cannot
+  be checked, instead of carrying on; since #319 (below) nothing is created in that case.
+  **Callers that relied on the old result must handle the error.**
 
 - **`Users.list_user_attachments` docstring flags its undocumented endpoint** (#175): the
   collection `GET /almaws/v1/users/{user_id}/attachments` is not in the public swagger (only
@@ -118,8 +133,6 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 - `redact_sensitive_data(data, patterns)`: `patterns` now **adds** credential patterns to the
   built-in list instead of replacing it.
 
-### Changed
-
 - **Alma Lab: finding the right call.** A method's form says what it sends, including the
   query values it fixes (`approve_invoice` → `POST /acq/invoices/{invoice_id}?op=process_invoice`),
   and **Open in Raw** (`r`) opens that request in the Raw console, filled in. Raw query
@@ -134,8 +147,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 - **The duplicate-invoice check runs before the invoice is created** (#319):
   `Acquisitions.create_invoice_with_lines(check_duplicates=True)` used to create the invoice and
   only then check the POLs, so each refusal left an empty invoice in Alma that the API cannot
-  delete. Now a refusal creates nothing, and neither does a check that cannot be completed (this
-  replaces what the #245 entry above says about the invoice staying in Alma). When the invoice was created but none of its lines could
+  delete. Now a refusal creates nothing, and neither does a check that cannot be completed. When the invoice was created but none of its lines could
   be added, the `AlmaAPIError` names the invoice ID. Without `check_duplicates` the steps are
   unchanged.
 
@@ -764,7 +776,8 @@ to 0.3.1.)
   tree to `docs/alma_logging/` so the published wheel contains zero
   non-Python content.
 
-[Unreleased]: https://github.com/hagaybar/AlmaAPITK/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/hagaybar/AlmaAPITK/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/hagaybar/AlmaAPITK/releases/tag/v0.8.0
 [0.7.0]: https://github.com/hagaybar/AlmaAPITK/releases/tag/v0.7.0
 [0.6.0]: https://github.com/hagaybar/AlmaAPITK/releases/tag/v0.6.0
 [0.5.1]: https://github.com/hagaybar/AlmaAPITK/releases/tag/v0.5.1

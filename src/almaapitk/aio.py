@@ -396,6 +396,10 @@ class AsyncAlmaAPIClient:
             "headers": headers,
             "params": _normalise_params(params),
             "timeout": aiohttp.ClientTimeout(total=effective_timeout),
+            # A followed redirect would send the request again, unpaced and,
+            # for a write, without the caller's consent. Alma's API does not
+            # redirect; a 3xx is reported as an error below.
+            "allow_redirects": False,
         }
         if isinstance(data, dict) and not content_type:
             kwargs["json"] = data
@@ -464,6 +468,14 @@ class AsyncAlmaAPIClient:
             break
 
         self.logger.log_response(response, duration_ms=(time.time() - start_time) * 1000)
+        if 300 <= response.status_code < 400:
+            self.logger.error("Alma answered with a redirect", method=method,
+                              endpoint=endpoint, status_code=response.status_code)
+            raise AlmaAPIError(
+                f"{method} {endpoint}: Alma answered {response.status_code} "
+                "(a redirect); the async client does not follow redirects",
+                response.status_code, response,
+            )
         alma_response = AlmaResponse(response)
         if self.logger.should_log_bodies():
             body = alma_response._safe_body()
@@ -646,6 +658,27 @@ class BulkCallError(Exception):
         )
 
 
+def _refuse_foreign_session(client: "AsyncAlmaAPIClient",
+                            loop: Optional[asyncio.AbstractEventLoop]) -> None:
+    """Refuse a client whose connection pool belongs to another event loop.
+
+    An aiohttp session can be used and closed only from the loop that opened
+    it. Dropping it would leak its connections; closing it from here is not
+    possible. ``loop`` is the loop the run will use (``None`` for
+    ``bulk_call``, which opens a new one).
+    """
+    session = client._session
+    if session is None or session.closed:
+        return
+    if loop is not None and getattr(session, "_loop", None) is loop:
+        return
+    raise RuntimeError(
+        "this AsyncAlmaAPIClient still has a connection pool open from another "
+        "event loop; close it there (await client.close()) and use a new "
+        "client, or give bulk_call a client that has not been used elsewhere"
+    )
+
+
 def _validate_bulk_args(client: Any, on_error: str, max_concurrency: Any,
                         throttle_rps: Any) -> float:
     """Check ``bulk_call``'s arguments; return the pace to use."""
@@ -744,10 +777,7 @@ async def bulk_call_async(
                 continue
             result.successes.append(BulkSuccess(index, item, value))
 
-    # A session opened under another event loop cannot be used from this one.
-    session = client._session
-    if session is not None and getattr(session, "_loop", None) is not asyncio.get_running_loop():
-        client._session = None
+    _refuse_foreign_session(client, asyncio.get_running_loop())
     run_token = _run_retry_writes.set(
         None if retry_writes is None else (client, bool(retry_writes)))
     client._pacer = _Pacer(rps, client._pace_history)
@@ -852,7 +882,8 @@ def bulk_call(
             operation raises before returning its awaitable is an item
             failure like any other.
         RuntimeError: If called from inside a running event loop (use
-            ``await bulk_call_async(...)`` there).
+            ``await bulk_call_async(...)`` there), or if the client still
+            has a connection pool open from another event loop.
     """
     _validate_bulk_args(client, on_error, max_concurrency, throttle_rps)
     try:
@@ -862,9 +893,7 @@ def bulk_call(
     else:
         raise RuntimeError("bulk_call cannot run inside an event loop; "
                            "use 'await bulk_call_async(...)' instead")
-    # A session left over from an earlier event loop cannot be used (or
-    # closed) from this one; drop it so a fresh one is opened.
-    client._session = None
+    _refuse_foreign_session(client, None)
 
     async def run() -> BulkResult:
         try:

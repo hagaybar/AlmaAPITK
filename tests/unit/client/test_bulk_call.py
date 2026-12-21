@@ -310,31 +310,50 @@ def test_sync_operation_lets_items_in_flight_finish(clock):
     assert finished == [0]  # the in-flight item was not cancelled
 
 
-def test_bulk_call_async_replaces_a_session_from_another_loop(clock):
+def _client_with_session_in(loop):
     client = _client()
 
-    async def first():
-        client._get_session()  # opened under this loop, never closed
+    async def open_session():
+        return client._get_session()
 
-    asyncio.run(first())
-    stale = client._session
+    return client, loop.run_until_complete(open_session())
 
-    used = []
 
-    async def fetch_and_note(c, n):
-        used.append(c._get_session())
-        return await _fetch(c, n)
+def test_session_from_another_loop_is_refused_not_leaked(clock):
+    """Codex review on PR #337: a pool from another event loop is neither
+    reused nor silently dropped (which would leak it)."""
+    loop = asyncio.new_event_loop()
+    try:
+        client, session = _client_with_session_in(loop)
 
-    async def second():
+        with pytest.raises(RuntimeError, match="another event loop"):
+            bulk_call(client, [0], _fetch)
+
+        async def in_new_loop():
+            with pytest.raises(RuntimeError, match="another event loop"):
+                await bulk_call_async(client, [0], _fetch)
+
+        asyncio.run(in_new_loop())
+        assert client._session is session and not session.closed
+        assert client._pacer is None
+        loop.run_until_complete(client.close())
+        assert session.closed
+    finally:
+        loop.close()
+
+
+def test_bulk_call_async_reuses_the_session_of_its_own_loop(clock):
+    async def run():
+        client = _client()
+        own = client._get_session()
         with aioresponses() as m:
             m.get(_bib_url(0), payload={"n": 0}, headers=_JSON)
-            result = await bulk_call_async(client, [0], fetch_and_note)
+            result = await bulk_call_async(client, [0], _fetch)
+        assert client._session is own
         await client.close()
         return result
 
-    result = asyncio.run(second())
-    assert result.errors == [] and len(result.successes) == 1
-    assert used and used[0] is not stale
+    assert len(asyncio.run(run()).successes) == 1
 
 
 def test_run_retry_writes_does_not_leak_to_other_callers(clock):
@@ -443,3 +462,21 @@ def test_run_retry_writes_does_not_reach_another_client(clock):
 
     result = asyncio.run(run())
     assert isinstance(result.errors[0].exception, AlmaServerError)
+
+
+@pytest.mark.parametrize("status", [301, 307, 308])
+def test_redirect_is_not_followed(clock, status):
+    """Codex review on PR #337: a followed 307/308 would resend a write
+    without pacing; the client reports the redirect instead."""
+    other = re.compile(re.escape(f"{_BASE}/almaws/v1/elsewhere") + r".*")
+    with aioresponses() as m:
+        m.post(_bib_url(0), status=status,
+               headers={"Location": f"{_BASE}/almaws/v1/elsewhere"})
+        m.post(other, payload={}, headers=_JSON)
+        result = bulk_call(_client(), [0], _create)
+        sent = [key for key, calls in m.requests.items() for _ in calls]
+    (error,) = result.errors
+    assert isinstance(error.exception, AlmaAPIError)
+    assert error.exception.status_code == status
+    assert "redirect" in str(error.exception)
+    assert len(sent) == 1

@@ -56,6 +56,8 @@ asyncio.run(main(["<mms_id_1>", "<mms_id_2>"]))
 - If the connection drops before Alma answers a write, the call raises `AlmaAPIError` saying
   the outcome is unknown; it is not resent (aiohttp's own silent resend is switched off).
 - A call waiting to retry stops with `AlmaAPIError` if the client is closed meanwhile.
+- Redirects are not followed: following one would send the request again, unpaced. Alma's
+  API does not redirect, so a 3xx answer raises `AlmaAPIError` naming the status.
 
 ## Staying under Alma's limits
 
@@ -103,7 +105,8 @@ for err in result.errors:            # in input order
   given to `bulk_call` (another client used inside the operation keeps its own setting), for
   writes that are safe to repeat.
 - **The client.** `bulk_call` opens and closes its connection pool itself; the client stays
-  usable for another run. Inside async code (a running event loop, e.g. Jupyter), use
+  usable for another run. A client whose pool is still open from another event loop is refused
+  with `RuntimeError` (close it there, or use a fresh client). Inside async code (a running event loop, e.g. Jupyter), use
   `await bulk_call_async(...)`, which takes the same arguments.
 
 Not included yet: async versions of the domain classes (`Users`, `Acquisitions`, …),

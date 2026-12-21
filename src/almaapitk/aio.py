@@ -357,10 +357,12 @@ class AsyncAlmaAPIClient:
                     f"{method} {endpoint}: could not connect to Alma "
                     "(request was not sent)"
                 ) from masked_exception(e)
-            except (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError) as e:
+            except (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError,
+                    aiohttp.ClientPayloadError) as e:
                 # The connection dropped after the request may have been
-                # sent: Alma may have acted on it. Only retried when the
-                # caller allows repeats (GET, or ``retry_writes``).
+                # sent (``ClientPayloadError``: the headers came, the body
+                # was cut off): Alma may have acted on it. Only retried when
+                # the caller allows repeats (GET, or ``retry_writes``).
                 if retryable and attempt < self.max_retries:
                     await self._wait_before_retry(method, endpoint, attempt, None, None)
                     attempt += 1

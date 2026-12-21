@@ -383,3 +383,49 @@ def test_close_during_backoff_stops_the_retry():
         with pytest.raises(AlmaAPIError, match="closed"):
             asyncio.run(go())
         assert len(_calls(m)) == 1
+
+
+class _TruncatingServer(_DroppingServer):
+    """Sends a 429's headers promising a body, then hangs up part way."""
+
+    async def handle(self, reader, writer):
+        head = await reader.readuntil(b"\r\n\r\n")
+        self.requests.append(head.split(b" ", 1)[0].decode())
+        writer.write(b"HTTP/1.1 429 Too Many Requests\r\n"
+                     b"Content-Type: application/json\r\n"
+                     b"Content-Length: 100\r\n\r\n{\"errorList\":")
+        await writer.drain()
+        writer.close()
+
+
+def _run_against_truncating_server(verb, **client_kwargs):
+    server_state = _TruncatingServer()
+
+    async def go():
+        server = await asyncio.start_server(server_state.handle, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            async with AsyncAlmaAPIClient(
+                "SANDBOX", host=f"http://127.0.0.1:{port}", **client_kwargs
+            ) as client:
+                await getattr(client, verb)(_BIB)
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    with pytest.raises(AlmaAPIError, match="dropped") as info:
+        asyncio.run(go())
+    return server_state.requests, info.value
+
+
+def test_cut_off_body_on_get_is_retried_then_raises_alma_error(no_proxy, sleeps):
+    requests_seen, error = _run_against_truncating_server("get", max_retries=1)
+    assert requests_seen == ["GET", "GET"]
+    assert sleeps == [1.0]
+    assert "outcome unknown" in str(error)
+
+
+def test_cut_off_body_on_write_is_not_resent(no_proxy, sleeps):
+    requests_seen, _ = _run_against_truncating_server("post")
+    assert requests_seen == ["POST"]
+    assert sleeps == []

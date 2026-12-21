@@ -23,6 +23,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Fixed
 
+- **Batch jobs stop early when every remaining item is bound to fail** (#317):
+  `Users.process_users_batch`, `Users.bulk_update_emails` and
+  `Admin.list_sets(include_member_counts=True)` used to try every item even when Alma had
+  rejected the key or was down (about four minutes per item with Alma not answering). They now
+  stop at once on a rejected key (HTTP 401), and after 20 rate-limit, server, timeout or
+  connection failures in a row; one success resets the count. Every input still gets a result:
+  the ones not tried have `success` False (for sets, `number_of_members.value` is `"ERROR"`)
+  and an `error` that starts with "Not tried". Errors for one item (not found, invalid data)
+  never stop a batch.
+
 - **Walking a paged list never drops records without saying so** (#316):
   `AlmaAPIClient.iter_paged` now moves on by the records it actually received, so a
   `page_size` above an endpoint's per-page cap no longer skips records. When a walk ends

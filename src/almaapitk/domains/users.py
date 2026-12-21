@@ -16,6 +16,7 @@ import requests
 
 from almaapitk.alma_logging import get_logger
 from almaapitk.client.AlmaAPIClient import AlmaAPIClient, AlmaResponse, AlmaAPIError, AlmaValidationError, AlmaTimeoutError
+from almaapitk.utils._batch_guard import _BatchGuard
 
 # Issue #196: after a read timeout on a resource-sharing create, Alma may
 # still be finishing the request, so the marker lookup is retried a few
@@ -4295,7 +4296,12 @@ class Users:
         Returns:
             Dict with processing results including qualification status
         """
-        result = {
+        result, _ = self._process_user_for_expiry(user_id, years_threshold)
+        return result
+
+    def _new_expiry_result(self, user_id: str) -> Dict[str, Any]:
+        """The empty result dict ``process_user_for_expiry`` fills in."""
+        return {
             'user_id': user_id,
             'success': False,
             'qualifies_for_update': False,
@@ -4305,7 +4311,18 @@ class Users:
             'years_expired': None,
             'expiry_date': None
         }
-        
+
+    def _process_user_for_expiry(
+        self, user_id: str, years_threshold: int
+    ) -> Tuple[Dict[str, Any], Optional[Exception]]:
+        """``process_user_for_expiry``, also returning the error it caught.
+
+        The batch needs the error itself to tell a bad user from a dead key
+        or an outage (issue #317).
+        """
+        result = self._new_expiry_result(user_id)
+        caught: Optional[Exception] = None
+
         try:
             # Get user data
             user_response = self.get_user(user_id)
@@ -4335,13 +4352,15 @@ class Users:
                     self.logger.debug("User has no email addresses", user_id=user_id)
             
         except AlmaAPIError as e:
+            caught = e
             result['error'] = f"API error: {e}"
             self.logger.error("Error processing user", user_id=user_id, error=str(e))
         except Exception as e:
+            caught = e
             result['error'] = f"Processing error: {e}"
             self.logger.error("Unexpected error processing user", user_id=user_id, error=str(e))
-        
-        return result
+
+        return result, caught
     
     def process_users_batch(self, user_ids: List[str], years_threshold: int = 2, 
                            max_workers: int = 5) -> List[Dict[str, Any]]:
@@ -4356,23 +4375,45 @@ class Users:
                 function processes users sequentially.
 
         Returns:
-            List of processing results for each user
+            List of processing results for each user, one per input, in order.
+
+        The batch stops early when every remaining user is bound to fail
+        (issue #317): at once when Alma rejects the key (HTTP 401), and after
+        20 rate-limit, server, timeout or connection failures in a row (a
+        success resets the count). Users not tried still get a result, with
+        ``success`` False and ``error`` starting with "Not tried".
         """
         if not user_ids:
             return []
         
         results = []
         total_users = len(user_ids)
+        guard = _BatchGuard()
         
         self.logger.info(f"Processing {total_users} users for expiry qualification")
         
         for i, user_id in enumerate(user_ids, 1):
+            if guard.should_stop:
+                result = self._new_expiry_result(user_id)
+                result['error'] = guard.not_tried_error()
+                results.append(result)
+                continue
+
             # Progress reporting
             if i % 10 == 0 or i == total_users:
                 self.logger.info("Processing user", index=i, total=total_users, user_id=user_id)
             
-            result = self.process_user_for_expiry(user_id, years_threshold)
+            result, caught = self._process_user_for_expiry(user_id, years_threshold)
             results.append(result)
+            if caught is None:
+                guard.record_success()
+            else:
+                guard.record_failure(caught)
+                if guard.should_stop:
+                    self.logger.error(
+                        "Stopping batch early", reason=guard.stop_reason,
+                        not_tried=total_users - i,
+                    )
             
             # Basic rate limiting - pause every 50 requests
             if i % 50 == 0:
@@ -4396,13 +4437,20 @@ class Users:
             dry_run: If True, don't actually update emails (default: True for safety)
         
         Returns:
-            List of update results
+            List of update results, one per input, in order.
+
+        The batch stops early when every remaining update is bound to fail
+        (issue #317): at once when Alma rejects the key (HTTP 401), and after
+        20 rate-limit, server, timeout or connection failures in a row (a
+        success resets the count). Updates not tried still get a result, with
+        ``success`` False and ``error`` starting with "Not tried".
         """
         if not email_updates:
             return []
         
         results = []
         total_updates = len(email_updates)
+        guard = _BatchGuard()
         
         mode = "DRY RUN" if dry_run else "LIVE UPDATE"
         self.logger.info(f"Starting bulk email update ({mode}) for {total_updates} users")
@@ -4419,6 +4467,11 @@ class Users:
                 'error': None,
                 'dry_run': dry_run
             }
+
+            if guard.should_stop:
+                result['error'] = guard.not_tried_error()
+                results.append(result)
+                continue
             
             # Progress reporting
             if i % 5 == 0 or i == total_updates:
@@ -4446,11 +4499,20 @@ class Users:
             except (AlmaAPIError, AlmaValidationError) as e:
                 result['error'] = str(e)
                 self.logger.error("Error updating email", user_id=user_id, error=str(e))
+                guard.record_failure(e)
             except Exception as e:
                 result['error'] = f"Unexpected error: {e}"
                 self.logger.error("Unexpected error updating email", user_id=user_id, error=str(e))
+                guard.record_failure(e)
+            else:
+                guard.record_success()
             
             results.append(result)
+            if guard.should_stop:
+                self.logger.error(
+                    "Stopping bulk email update early", reason=guard.stop_reason,
+                    not_tried=total_updates - i,
+                )
             
             # Rate limiting for bulk operations
             if i % 25 == 0:

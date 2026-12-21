@@ -303,7 +303,14 @@ class AsyncAlmaAPIClient:
         """Send once and read the whole body."""
         session = self._get_session()
         async with session.request(method, url, **kwargs) as response:
-            content = await response.read()
+            try:
+                content = await response.read()
+            except aiohttp.ClientPayloadError as e:
+                # The status line and headers did arrive: keep them, so the
+                # retry wait can still follow a 429's Retry-After.
+                e.almaapitk_status = response.status
+                e.almaapitk_headers = response.headers.copy()
+                raise
             return _BufferedResponse(
                 response.status, response.headers, str(response.url),
                 content, response.get_encoding() if content else None,
@@ -364,7 +371,11 @@ class AsyncAlmaAPIClient:
                 # was cut off): Alma may have acted on it. Only retried when
                 # the caller allows repeats (GET, or ``retry_writes``).
                 if retryable and attempt < self.max_retries:
-                    await self._wait_before_retry(method, endpoint, attempt, None, None)
+                    await self._wait_before_retry(
+                        method, endpoint, attempt,
+                        getattr(e, "almaapitk_headers", None),
+                        getattr(e, "almaapitk_status", None),
+                    )
                     attempt += 1
                     continue
                 self.logger.error("Alma connection dropped", method=method, endpoint=endpoint)

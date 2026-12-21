@@ -393,6 +393,7 @@ class _TruncatingServer(_DroppingServer):
         self.requests.append(head.split(b" ", 1)[0].decode())
         writer.write(b"HTTP/1.1 429 Too Many Requests\r\n"
                      b"Content-Type: application/json\r\n"
+                     b"Retry-After: 60\r\n"
                      b"Content-Length: 100\r\n\r\n{\"errorList\":")
         await writer.drain()
         writer.close()
@@ -421,7 +422,7 @@ def _run_against_truncating_server(verb, **client_kwargs):
 def test_cut_off_body_on_get_is_retried_then_raises_alma_error(no_proxy, sleeps):
     requests_seen, error = _run_against_truncating_server("get", max_retries=1)
     assert requests_seen == ["GET", "GET"]
-    assert sleeps == [1.0]
+    assert sleeps == [60.0]  # the cut-off 429's Retry-After, not the 1s backoff
     assert "outcome unknown" in str(error)
 
 

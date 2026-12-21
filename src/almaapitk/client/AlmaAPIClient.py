@@ -8,6 +8,7 @@ import sys
 import traceback
 import requests
 import urllib3.exceptions
+import copy
 import json
 from functools import cached_property
 from typing import Optional, Dict, Any, Iterator, Tuple, TYPE_CHECKING
@@ -1818,7 +1819,9 @@ class AlmaAPIClient:
                     "limit/offset, so the walk was stopped to avoid "
                     "repeating records."
                 )
-            previous_items = items
+            # Keep an independent copy: callers may change the records we
+            # yield, which would make a repeated page look new.
+            previous_items = copy.deepcopy(items)
 
             for item in items:
                 if max_records is not None and yielded >= max_records:

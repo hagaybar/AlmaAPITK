@@ -63,3 +63,21 @@ def test_distinct_pages_walk_normally():
     got = list(client.iter_paged("almaws/v1/things", record_key="thing"))
     assert [r["id"] for r in got] == list(range(250))
     assert client.get.call_count == 3
+
+
+@pytest.mark.parametrize("total", [None, 1000])
+def test_caller_changing_records_does_not_hide_the_repeat(total):
+    # Each response is decoded afresh, as real JSON is. A caller that adds a
+    # field to every record must not make the repeated page look new.
+    def fresh_page(*_args, **_kwargs):
+        body = {"thing": [{"id": i} for i in range(100)]}
+        if total:
+            body["total_record_count"] = total
+        return MagicMock(json=lambda: body)
+
+    client = AlmaAPIClient("SANDBOX", api_key="test")
+    client.get = MagicMock(side_effect=[fresh_page() for _ in range(50)])
+    with pytest.raises(AlmaAPIError):
+        for record in client.iter_paged("almaws/v1/things", record_key="thing"):
+            record["handled"] = True
+    assert client.get.call_count == 2

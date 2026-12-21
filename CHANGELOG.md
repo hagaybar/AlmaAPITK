@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Walking a paged list stops when Alma repeats a page** (#315): some Alma lists ignore
+  `limit`/`offset` and send the same records every time. `AlmaAPIClient.iter_paged` used to loop
+  forever on such a list, or hand the same records back many times. It now raises `AlmaAPIError`,
+  naming the endpoint and the offset, as soon as a page holds the same records as the page before
+  it; none of the repeated records are handed back. Normal walks are unchanged.
+
 ### Fixed
 
 - **Walking a paged list never drops records without saying so** (#316):

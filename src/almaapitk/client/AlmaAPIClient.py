@@ -1788,6 +1788,9 @@ class AlmaAPIClient:
         # built by overlaying ``limit``/``offset`` so pagination state
         # cannot leak back into the caller's dict between iterations.
         base_params = dict(params or {})
+        # Last positive total_record_count seen, so a later page that
+        # omits the field cannot hide a short walk (#316).
+        reported_total = 0
 
         while True:
             page_params = {
@@ -1797,7 +1800,9 @@ class AlmaAPIClient:
             }
             body = self.get(endpoint, params=page_params).json()
 
-            if record_key:
+            # ``None`` is the count probe; any string (even "") is a
+            # real key, so a bad one is reported below (#316).
+            if record_key is not None:
                 items = body.get(record_key, []) or []
                 if isinstance(items, dict):
                     # A lone record can arrive as a dict, not a 1-item
@@ -1818,6 +1823,8 @@ class AlmaAPIClient:
                 return
 
             total = body.get("total_record_count", 0) or 0
+            if total > 0:
+                reported_total = total
             # Advance by the records actually received, not by
             # ``page_size``: a server that caps a page below the asked
             # size would otherwise make the walk skip records (#316).
@@ -1831,9 +1838,9 @@ class AlmaAPIClient:
             # 3. Without one (absent or 0): the page came back short.
             #    A full page means there may be more (#173).
             if not items:
-                if record_key and total > 0 and offset < total:
+                if record_key is not None and offset < reported_total:
                     self._report_short_walk(
-                        endpoint, record_key, offset, total
+                        endpoint, record_key, offset, reported_total
                     )
                 return
             if total > 0 and offset >= total:

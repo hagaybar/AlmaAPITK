@@ -85,3 +85,22 @@ def test_normal_walk_makes_the_same_requests():
     offsets = [c.kwargs["params"]["offset"] for c in client.get.call_args_list]
     assert offsets == [0, 100, 200]
     client.logger.warning.assert_not_called()
+
+
+def test_later_page_without_a_total_still_warns():
+    def serve(params):  # page 2 is empty and omits total_record_count
+        if params["offset"] == 0:
+            return {"thing": [{"id": i} for i in range(100)],
+                    "total_record_count": 1000}
+        return {}
+    client = _client(serve)
+    got = list(client.iter_paged("x", record_key="thing"))
+    assert len(got) == 100
+    client.logger.warning.assert_called_once()
+    assert client.logger.warning.call_args.kwargs["total_record_count"] == 1000
+
+
+def test_empty_string_record_key_raises():
+    client = _client(lambda p: {"thing": [{"id": 1}], "total_record_count": 1})
+    with pytest.raises(AlmaAPIError):
+        list(client.iter_paged("x", record_key=""))

@@ -1076,10 +1076,11 @@ class AlmaAPIClient:
     def _attach_retry_hooks(self, retry_policy: Retry) -> None:
         """Make the library's own retries visible and paced (issue #318).
 
-        A caller's own ``retry=`` object is left untouched: only a policy
-        built by the client (a ``_BoundedRetry``) gets the hooks.
+        A caller's own ``retry=`` object is left untouched, even a
+        ``_BoundedRetry`` taken from another client's adapter: rewiring it
+        would send that client's retries to this one's log and pace limit.
         """
-        if isinstance(retry_policy, _BoundedRetry):
+        if self._retry_override is None and isinstance(retry_policy, _BoundedRetry):
             retry_policy.on_retry = self._log_retry
             retry_policy.before_retry = self._enforce_rate_limit
 

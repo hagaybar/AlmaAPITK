@@ -114,3 +114,19 @@ def test_callers_own_retry_object_still_works(flaky_server):
     assert response.status_code == 200
     assert handler.calls == 4
     assert client._session.get_adapter(host + "/").max_retries is retry
+
+
+def test_shared_policy_keeps_reporting_to_its_own_client(flaky_server):
+    """A policy taken from one client and passed as ``retry=`` to another
+    must not be rewired: the first client keeps logging and counting."""
+    host, _ = flaky_server
+    first = _client(host, rate_limit=1000)
+    shared = first._session.get_adapter(host + "/").max_retries
+    second = _client(host, retry=shared, rate_limit=1000)
+
+    first.get("almaws/v1/conf/libraries")
+
+    assert first.logger.warning.call_count == 3
+    assert len(first._request_times) == 4
+    assert second.logger.warning.call_count == 0
+    assert len(second._request_times) == 0

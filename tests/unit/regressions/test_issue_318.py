@@ -148,3 +148,26 @@ def test_shared_policy_does_not_report_second_clients_retries_to_first(flaky_ser
     assert first.logger.warning.call_count == 0
     assert len(first._request_times) == 0
     assert (shared.on_retry, shared.before_retry) == hooks_before
+
+
+def test_logged_wait_matches_the_sleep_for_an_http_date_retry_after():
+    """An HTTP-date ``Retry-After`` shrinks while urllib3 drains the body.
+    The logged wait must be the one actually slept, worked out at sleep time."""
+    from email.utils import formatdate
+    from urllib3.response import HTTPResponse
+
+    logged, slept = [], []
+    retry = AlmaAPIClient._build_retry(3, 0)
+    retry.on_retry = lambda *args: logged.append(args[-1])
+    response = HTTPResponse(
+        status=503, headers={"Retry-After": formatdate(1030, usegmt=True)},
+        preload_content=False,
+    )
+    clock = [1000.0]
+    with patch("time.time", lambda: clock[0]), patch("time.sleep", slept.append):
+        new_retry = retry.increment("GET", "/almaws/v1/x", response=response)
+        clock[0] = 1010.0  # the body took ten seconds to drain
+        new_retry.sleep(response)
+
+    assert slept == [20.0]
+    assert logged == [20.0]

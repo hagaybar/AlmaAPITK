@@ -111,11 +111,12 @@ class _BoundedRetry(Retry):
         super().__init__(*args, **kwargs)
         self.retry_after_max = retry_after_max
         # Issue #318: hooks the client sets so a retry is logged and paced.
-        # ``on_retry(method, url, reason, attempt, wait)`` runs when urllib3
-        # decides to try again; ``before_retry()`` runs after the wait,
-        # just before the repeated request is sent.
+        # ``on_retry(method, url, reason, attempt, wait)`` runs at sleep
+        # time, once the wait is known; ``before_retry()`` runs after the
+        # wait, just before the repeated request is sent.
         self.on_retry: Optional[Callable[..., None]] = None
         self.before_retry: Optional[Callable[[], None]] = None
+        self._pending_retry: Optional[Tuple[Any, ...]] = None
 
     def new(self, **kw: Any) -> "_BoundedRetry":
         retry = super().new(**kw)
@@ -152,17 +153,31 @@ class _BoundedRetry(Retry):
                 reason = type(error).__name__
             else:
                 reason = f"HTTP {getattr(response, 'status', None)}"
-            wait = None
-            if response is not None and new_retry.respect_retry_after_header:
-                wait = new_retry.get_retry_after(response)
-            if not wait:
-                wait = new_retry.get_backoff_time()
-            self.on_retry(method, url, reason, len(new_retry.history) + 1, wait)
+            # Logged in ``sleep``: an HTTP-date Retry-After shrinks while
+            # urllib3 drains the answer, so the wait is worked out there.
+            new_retry._pending_retry = (method, url, reason,
+                                        len(new_retry.history) + 1)
         return new_retry
 
     def sleep(self, response: Any = None) -> None:
-        """Wait as urllib3 does, then let the client pace the retry."""
-        super().sleep(response)
+        """Wait as urllib3 does, log the retry, then let the client pace it.
+
+        The wait is worked out once, here, and that same figure is logged
+        and slept, as urllib3 would: a truthy ``Retry-After`` (capped), else
+        the backoff. Without hooks it is urllib3's own ``sleep``.
+        """
+        pending = getattr(self, "_pending_retry", None)
+        if self.on_retry is None or pending is None:
+            super().sleep(response)
+        else:
+            wait = None
+            if self.respect_retry_after_header and response:
+                wait = self.get_retry_after(response)
+            if not wait:
+                wait = self.get_backoff_time()
+            self.on_retry(*pending, wait)
+            if wait > 0:
+                time.sleep(wait)
         if self.before_retry is not None:
             self.before_retry()
 

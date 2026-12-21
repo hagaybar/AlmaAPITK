@@ -194,6 +194,14 @@ rows = analytics.fetch_report_rows(
 rows = analytics.fetch_report_rows(report_path, should_stop=job.is_cancelled)
 ```
 
+### Many calls at once: the async client
+
+`pip install "almaapitk[async]"` adds `AsyncAlmaAPIClient`: the same settings, responses and
+errors as `AlmaAPIClient`, with `await client.get(...)` / `post` / `put` / `delete`, so a job can
+run many calls concurrently. A GET is retried on 429 and server errors; writes are never retried
+unless you pass `retry_writes=True`. It does not pace itself: keep calls in flight under Alma's
+limits. Guide: `docs/site/guides/async-client.md`.
+
 ### Alma Lab: test API calls and keep evidence
 
 `pip install "almaapitk[lab]"`, then run `almaapitk-lab` for a full-screen app that runs any

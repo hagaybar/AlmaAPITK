@@ -22,6 +22,7 @@
 #   - AlmaResponse: Response wrapper with .data, .json(), .success properties
 #   - AlmaAPIError: Base exception for API errors
 #   - AlmaValidationError: Exception for validation failures
+#   - AsyncAlmaAPIClient: async client for GET/POST/PUT/DELETE (almaapitk[async])
 #
 #   Domains (new in v0.2.0):
 #   - Admin: Set management (BIB_MMS and USER sets)
@@ -78,6 +79,8 @@ __all__ = [
     "AlmaResponse",
     "AlmaAPIError",
     "AlmaValidationError",
+    # Async client (issue #282; needs the ``async`` extra to construct)
+    "AsyncAlmaAPIClient",
     # Typed AlmaAPIError subclasses (issue #9)
     "AlmaAuthenticationError",
     "AlmaRateLimitError",
@@ -123,6 +126,8 @@ _lazy_imports = {
     "AlmaResponse": ("almaapitk._internal", "AlmaResponse"),
     "AlmaAPIError": ("almaapitk._internal", "AlmaAPIError"),
     "AlmaValidationError": ("almaapitk._internal", "AlmaValidationError"),
+    # Async client (issue #282). The module imports without aiohttp.
+    "AsyncAlmaAPIClient": ("almaapitk.aio", "AsyncAlmaAPIClient"),
     # Typed AlmaAPIError subclasses (issue #9)
     "AlmaAuthenticationError": ("almaapitk._internal", "AlmaAuthenticationError"),
     "AlmaRateLimitError": ("almaapitk._internal", "AlmaRateLimitError"),

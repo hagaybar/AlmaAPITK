@@ -103,6 +103,7 @@ nav:
       - Examples: guides/examples.md
       - Error Handling: guides/error-handling.md
       - Raw Requests: guides/raw-requests.md
+      - Async Client: guides/async-client.md
       - Logging: guides/logging.md
       - Personal-data mask: guides/personal-data-mask.md
       - Alma Lab: guides/alma-lab.md

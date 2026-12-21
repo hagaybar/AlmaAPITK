@@ -35,6 +35,7 @@ The following symbols are exported and part of the stable public API:
 | `AlmaResponse` | class | Response wrapper with `.data`, `.json()`, `.text()`, `.success`, and `.status_code` properties |
 | `AlmaAPIError` | exception | Base exception for Alma API errors with `status_code` and `response` attributes |
 | `AlmaValidationError` | exception | Exception for input validation failures (inherits from `ValueError`) |
+| `AsyncAlmaAPIClient` | class | Async client (`almaapitk.aio`, issue #282): `await` `get`/`post`/`put`/`delete`, same settings, `AlmaResponse` and error classes as `AlmaAPIClient`. Needs `pip install almaapitk[async]` (aiohttp); `import almaapitk` works without it and the constructor raises `ImportError` naming the extra. GET retried on 429/5xx (`Retry-After` honoured, capped at 120s; else `backoff_factor * 2**attempt`); POST/PUT/DELETE never retried unless `retry_writes=True`. No pacing. Use as `async with` or `await client.close()`. |
 
 ### Resource-sharing create outcomes (issue #198)
 

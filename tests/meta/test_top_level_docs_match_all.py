@@ -78,6 +78,13 @@ NON_DOMAIN_EXPORTS: frozenset[str] = frozenset(
         "AlmaResponse",
         # Async client (issue #282): documented in its own guide
         "AsyncAlmaAPIClient",
+        # Bulk runner (issue #283): documented in the async-client guide
+        "bulk_call",
+        "bulk_call_async",
+        "BulkResult",
+        "BulkSuccess",
+        "BulkError",
+        "BulkCallError",
         # Exception hierarchy (TODO(#118): police these on top-level surfaces
         # once the docs cleanup ticket lands)
         "AlmaAPIError",

@@ -600,6 +600,45 @@ class Acquisitions:
     # Phase 4: Complete Workflow Helper
     # =========================================================================
 
+    def _refuse_invoiced_pols(self, pol_ids: List[str]) -> None:
+        """
+        Stop the invoice workflow if any POL is already invoiced.
+
+        Args:
+            pol_ids: The POL IDs about to be invoiced
+
+        Raises:
+            ValueError: If at least one POL is already invoiced
+            AlmaAPIError: If a POL cannot be checked (issue #245: it may
+                already be invoiced, so it does not count as clear)
+        """
+        self.logger.info("Checking POLs for duplicate invoicing", pol_ids=pol_ids)
+
+        duplicates_found = []
+        for pol_id in pol_ids:
+            try:
+                check = self.check_pol_invoiced(pol_id)
+            except AlmaAPIError as e:
+                # Issue #154 F-003: traceback is captured via exc_info;
+                # do not interpolate the exception text into the message.
+                self.logger.exception(
+                    "Could not check POL for duplicate invoicing",
+                    pol_id=pol_id,
+                )
+                raise AlmaAPIError(
+                    f"Could not check POL {pol_id} for duplicate invoicing; "
+                    f"no invoice was created: {e}"
+                ) from e
+            if check['is_invoiced']:
+                duplicates_found.append(pol_id)
+
+        if duplicates_found:
+            error_msg = f"Duplicate invoicing detected for {len(duplicates_found)} POL(s)"
+            self.logger.error(error_msg, pol_ids=duplicates_found)
+            raise ValueError(error_msg)
+
+        self.logger.debug("No duplicates found - safe to proceed")
+
     def create_invoice_with_lines(
         self,
         invoice_number: str,
@@ -617,6 +656,7 @@ class Acquisitions:
 
         This method automates the entire invoice creation process:
         1. Calculates total amount from lines
+           (and, with ``check_duplicates``, checks the POLs)
         2. Creates the invoice
         3. Adds all invoice lines
         4. Optionally processes (approves) the invoice
@@ -637,9 +677,9 @@ class Acquisitions:
             auto_pay: Automatically mark invoice as paid (default: False)
             check_duplicates: Check if POLs are already invoiced before creating lines (default: False)
                              Warning: This performs additional API calls and may be slow.
-                             The check runs after the invoice is created: if a POL is
+                             The check runs before the invoice is created: if a POL is
                              already invoiced, or cannot be checked, the workflow stops
-                             and the new invoice stays in Alma without lines
+                             and nothing is created
             **invoice_kwargs: Additional invoice fields (payment, invoice_vat, etc.)
 
         Returns:
@@ -657,7 +697,8 @@ class Acquisitions:
             ValueError: If required parameters are missing or invalid, or
                 ``check_duplicates`` finds a POL that is already invoiced
             AlmaAPIError: If any API operation fails, including a duplicate
-                check that cannot be completed
+                check that cannot be completed. If no line could be added,
+                the message names the invoice that was created
 
         Example - Simple invoice with lines:
             >>> lines = [
@@ -799,6 +840,11 @@ class Acquisitions:
                 num_lines=len(lines)
             )
 
+            # Issue #319: check before creating. An invoice cannot be deleted
+            # through the API, so a refusal must leave nothing behind.
+            if check_duplicates:
+                self._refuse_invoiced_pols([line['pol_id'] for line in lines])
+
             # Step 2: Create invoice
             self.logger.info("\n" + "=" * 70)
             self.logger.info("STEP 2: Create invoice")
@@ -850,43 +896,6 @@ class Acquisitions:
                 pol_ids=[line.get('pol_id') for line in lines]
             )
 
-            # Optional: Check for duplicate invoicing
-            if check_duplicates:
-                self.logger.info("\n⚠️  Duplicate check enabled - validating POLs...")
-                duplicates_found = []
-                for line in lines:
-                    pol_id = line['pol_id']
-                    try:
-                        check = self.check_pol_invoiced(pol_id)
-                        if check['is_invoiced']:
-                            duplicates_found.append({
-                                'pol_id': pol_id,
-                                'existing_invoices': check['invoices']
-                            })
-                    except AlmaAPIError as e:
-                        # Issue #245: an unchecked POL may already be invoiced,
-                        # so stop before adding any line.
-                        # Issue #154 F-003: traceback is captured via exc_info;
-                        # do not interpolate the exception text into the message.
-                        self.logger.exception(
-                            "Could not check POL for duplicate invoicing",
-                            pol_id=pol_id,
-                            invoice_id=invoice_id,
-                        )
-                        raise AlmaAPIError(
-                            f"Could not check POL {pol_id} for duplicate invoicing; "
-                            f"invoice {invoice_id} was created without lines: {e}"
-                        ) from e
-
-                if duplicates_found:
-                    error_msg = f"Duplicate invoicing detected for {len(duplicates_found)} POL(s)"
-                    self.logger.error(f"\n✗ {error_msg}:")
-                    for dup in duplicates_found:
-                        self.logger.debug(f"  - {dup['pol_id']}: already has {len(dup['existing_invoices'])} invoice(s)")
-                    raise ValueError(error_msg)
-                else:
-                    self.logger.debug("  ✓ No duplicates found - safe to proceed")
-
             for idx, line in enumerate(lines, 1):
                 try:
                     pol_id = line['pol_id']
@@ -935,7 +944,10 @@ class Acquisitions:
                     invoice_number=invoice_number,
                     num_lines=len(lines)
                 )
-                raise AlmaAPIError("All invoice lines failed to create")
+                raise AlmaAPIError(
+                    f"All invoice lines failed to create; invoice {invoice_id} "
+                    "was created and stays in Alma"
+                )
 
             if len(result['line_ids']) < len(lines):
                 failed_count = len(lines) - len(result['line_ids'])

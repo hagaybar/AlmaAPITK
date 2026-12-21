@@ -125,6 +125,14 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Fixed
 
+- **The duplicate-invoice check runs before the invoice is created** (#319):
+  `Acquisitions.create_invoice_with_lines(check_duplicates=True)` used to create the invoice and
+  only then check the POLs, so each refusal left an empty invoice in Alma that the API cannot
+  delete. Now a refusal creates nothing, and neither does a check that cannot be completed (this
+  replaces what the #245 entry above says about the invoice staying in Alma). When the invoice was created but none of its lines could
+  be added, the `AlmaAPIError` names the invoice ID. Without `check_duplicates` the steps are
+  unchanged.
+
 - **A create is no longer sent again when the connection breaks on the answer** (#323). After a
   TLS error, or a proxy dropping the connection, while Alma's answer was coming back, a POST was
   repeated up to three times and could create duplicates. It is now sent once and the error is

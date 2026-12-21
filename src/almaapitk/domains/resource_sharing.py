@@ -72,6 +72,26 @@ PARTNER_PROFILE_REQUIREMENTS: Dict[str, Tuple[Optional[str], Tuple[str, ...]]] =
 }
 
 
+_UNRESERVED = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+)
+
+
+def _path_segment(value: str) -> str:
+    """Percent-encode ``value`` as one URL path segment (RFC 3986).
+
+    Every byte outside the unreserved set is encoded, so ``#``, ``?``,
+    ``/`` and spaces cannot change which resource the URL names. Same result
+    as ``urllib.parse.quote(value, safe="")``; written out here because
+    domain modules may not import an HTTP/URL library (see
+    ``tests/meta/test_domains_route_through_client.py``).
+    """
+    return "".join(
+        chr(b) if chr(b) in _UNRESERVED else f"%{b:02X}"
+        for b in value.encode("utf-8")
+    )
+
+
 def _code_of(value: Any) -> Any:
     """Return the code of a field Alma may send plain or wrapped.
 
@@ -526,6 +546,15 @@ class ResourceSharing:
             raise AlmaValidationError("partner_code must be a non-empty string")
         return partner_code.strip()
 
+    @staticmethod
+    def _partner_endpoint(partner_code: str) -> str:
+        """Return the URL of one partner, its code encoded as one path segment.
+
+        Without encoding, a code such as ``ABC#1`` would reach Alma as
+        ``ABC`` (``#`` starts a URL fragment) and ``A/B`` as two segments.
+        """
+        return f"almaws/v1/partners/{_path_segment(partner_code)}"
+
     def _validate_partner_data(
         self, partner_data: Any, path_code: Optional[str] = None
     ) -> None:
@@ -557,8 +586,14 @@ class ResourceSharing:
 
         errors: List[str] = []
         for field in _PARTNER_COMMON_REQUIRED:
+            if field == "code":
+                continue  # checked below: must be a plain string
             if _is_missing(details.get(field)):
                 errors.append(f"partner_details.{field} is mandatory")
+
+        code = details.get("code")
+        if not isinstance(code, str) or not code.strip():
+            errors.append("partner_details.code is mandatory and must be a non-empty string")
 
         status = _code_of(details.get("status"))
         if not _is_missing(status) and str(status) not in PARTNER_STATUSES:
@@ -572,7 +607,6 @@ class ResourceSharing:
         ):
             errors.append("partner_details.avg_supply_time must be a whole number of days")
 
-        code = details.get("code")
         if path_code is not None and isinstance(code, str) and code.strip() \
                 and code.strip() != path_code:
             errors.append(
@@ -584,7 +618,7 @@ class ResourceSharing:
         profile_type = _code_of(profile.get("profile_type")) if isinstance(profile, dict) else None
         if _is_missing(profile_type):
             errors.append("partner_details.profile_details.profile_type is mandatory")
-        elif profile_type not in PARTNER_PROFILE_REQUIREMENTS:
+        elif not isinstance(profile_type, str) or profile_type not in PARTNER_PROFILE_REQUIREMENTS:
             errors.append(
                 "partner_details.profile_details.profile_type must be one of "
                 + ", ".join(PARTNER_PROFILE_REQUIREMENTS)
@@ -698,7 +732,7 @@ class ResourceSharing:
         code = self._validate_partner_code(partner_code)
         self.logger.info("Retrieving partner", partner_code=code)
         try:
-            response = self.client.get(f"almaws/v1/partners/{code}")
+            response = self.client.get(self._partner_endpoint(code))
         except AlmaAPIError as e:
             self._log_partner_error("Failed to retrieve partner", code, e)
             raise
@@ -789,7 +823,7 @@ class ResourceSharing:
         self._validate_partner_data(partner_data, path_code=code)
         self.logger.info("Updating partner", partner_code=code)
         try:
-            response = self.client.put(f"almaws/v1/partners/{code}", data=partner_data)
+            response = self.client.put(self._partner_endpoint(code), data=partner_data)
         except AlmaAPIError as e:
             self._log_partner_error("Failed to update partner", code, e)
             raise
@@ -817,7 +851,7 @@ class ResourceSharing:
         code = self._validate_partner_code(partner_code)
         self.logger.info("Deleting partner", partner_code=code)
         try:
-            response = self.client.delete(f"almaws/v1/partners/{code}")
+            response = self.client.delete(self._partner_endpoint(code))
         except AlmaAPIError as e:
             self._log_partner_error("Failed to delete partner", code, e)
             raise

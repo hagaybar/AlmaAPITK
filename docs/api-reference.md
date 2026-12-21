@@ -1,6 +1,6 @@
 # AlmaAPITK API Reference
 
-**Version:** 0.7.0
+**Version:** 0.8.0
 **Package:** `almaapitk`
 
 This document provides comprehensive API reference documentation for the AlmaAPITK Python library.
@@ -10,6 +10,7 @@ This document provides comprehensive API reference documentation for the AlmaAPI
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [AlmaAPIClient](#almaapiclient)
+  - [Area accessors](#area-accessors)
   - [Context-manager support](#context-manager-support)
   - [iter_paged()](#iter_paged)
   - [raw_request()](#raw_request)
@@ -29,6 +30,7 @@ This document provides comprehensive API reference documentation for the AlmaAPI
 - [Utilities](#utilities)
   - [TSVGenerator](#tsvgenerator)
   - [Citation Metadata](#citation-metadata)
+  - [Personal-data mask](#personal-data-mask)
 
 ---
 
@@ -105,6 +107,7 @@ AlmaAPIClient(
     timeout: Optional[float] = None,
     region: str = 'EU',
     host: Optional[str] = None,
+    rate_limit: Optional[int] = None,
 )
 ```
 
@@ -119,6 +122,7 @@ AlmaAPIClient(
 | `timeout` | `Optional[float]` | `None` -> `60` | Default per-request timeout in seconds (issue #6). Lowered from the pre-0.3 default of `300` to `60`. Per-call overrides via `_request(..., timeout=...)`. |
 | `region` | `str` | `'EU'` | Alma hosting region (issue #7). One of `'EU'`, `'NA'`, `'AP'`, `'APS'`, `'CA'`, `'CN'`. Ignored when `host` is set. |
 | `host` | `Optional[str]` | `None` | Override the base URL with an arbitrary string. Useful for staging proxies, on-prem mirrors, and tests. Wins outright over `region`. |
+| `rate_limit` | `Optional[int]` | `None` (off) | Client-side pace limit in requests per minute (issue #8), over a rolling 60-second window. When the window is full the client waits and logs a WARNING. Per client instance; not capped to Alma's published thresholds. |
 
 **Region -> base URL mapping** (issue #7):
 
@@ -133,7 +137,7 @@ AlmaAPIClient(
 
 **Raises:**
 - `ValueError`: If `environment` is not `'SANDBOX'` or `'PRODUCTION'`, or if the corresponding environment variable is not set.
-- `AlmaValidationError`: If `max_retries` is negative or non-int, `backoff_factor` is negative or non-numeric, `timeout` is non-positive or non-numeric, or `region` is not a known key and no `host` override was given.
+- `AlmaValidationError`: If `max_retries` is negative or non-int, `backoff_factor` is negative or non-numeric, `timeout` is non-positive or non-numeric, `region` is not a known key and no `host` override was given, or `rate_limit` is not `None` or an `int >= 1`.
 
 **Example:**
 
@@ -151,6 +155,31 @@ client = AlmaAPIClient('PRODUCTION', region='NA', timeout=120)
 
 # Pointed at a staging proxy
 client = AlmaAPIClient('SANDBOX', host='https://alma-staging.example.org')
+
+# Bulk job paced to at most 600 requests per minute
+client = AlmaAPIClient('PRODUCTION', rate_limit=600)
+```
+
+### Area accessors
+
+The client gives the main domain objects directly (issue #15), so a script needs no separate
+import or construction step:
+
+| Accessor | Same as |
+|----------|---------|
+| `client.acq` | `Acquisitions(client)` |
+| `client.bibs` | `BibliographicRecords(client)` |
+| `client.users` | `Users(client)` |
+| `client.analytics` | `Analytics(client)` |
+| `client.conf` | `Configuration(client)` |
+
+Each accessor creates the object on first use and returns the same one afterwards. A successful
+`switch_environment()` starts fresh ones. `Admin` and `ResourceSharing` have no accessor.
+Creating the classes directly works as before.
+
+```python
+client = AlmaAPIClient('SANDBOX')
+invoice = client.acq.get_invoice('<invoice_id>')
 ```
 
 ### Methods
@@ -1832,6 +1861,25 @@ print(f"Source: {metadata['source']}")  # 'pubmed'
 # Auto-detect with fallback
 metadata = enrich_citation_metadata(pmid="33219451", doi="10.1038/example")
 ```
+
+### Personal-data mask
+
+`redact` and `redact_text` (issue #256) give masked copies, for writing records or messages to
+logs, reports or tickets. The arguments are never changed.
+
+| Function | Description |
+|----------|-------------|
+| `redact(obj)` | Masked copy of a record, list or string, by Alma field name. |
+| `redact_text(text)` | Masked copy of a string (log line, message, serialised body). Non-strings are returned unchanged. |
+
+```python
+from almaapitk import redact, redact_text
+
+safe_record = redact(user_record)
+safe_line = redact_text(error_message)
+```
+
+Guide: [Personal-data mask](site/guides/personal-data-mask.md).
 
 ---
 

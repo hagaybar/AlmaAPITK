@@ -53,6 +53,9 @@ asyncio.run(main(["<mms_id_1>", "<mms_id_2>"]))
   error that had in fact gone through can create a record twice. This is stricter than the
   sync client, which retries PUT and DELETE. Turn it on only for writes that are safe to
   repeat: `retry_writes=True` on the client or on one call.
+- If the connection drops before Alma answers a write, the call raises `AlmaAPIError` saying
+  the outcome is unknown; it is not resent (aiohttp's own silent resend is switched off).
+- A call waiting to retry stops with `AlmaAPIError` if the client is closed meanwhile.
 
 ## Staying under Alma's limits
 

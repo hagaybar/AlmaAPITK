@@ -29,7 +29,9 @@ Retry rules (read this before sending writes concurrently):
 * A **GET** that gets 429 (too many requests) or a server error (500, 502,
   503, 504) is retried up to ``max_retries`` times, as in the sync client.
   On the analytics surface a 500 is not retried (it means "no such report").
-  A connection that could not be opened is retried the same way.
+  A connection that could not be opened, or that dropped before the answer
+  came, is retried the same way. aiohttp's own silent resend after a dropped
+  connection is switched off, so no write is ever repeated behind your back.
 * The wait honours Alma's ``Retry-After`` hint when present (capped at
   ``DEFAULT_RETRY_AFTER_MAX`` seconds); otherwise it backs off
   exponentially: ``backoff_factor * 2**attempt`` seconds (1s, 2s, 4s by
@@ -258,11 +260,28 @@ class AsyncAlmaAPIClient:
         if session is not None and not session.closed:
             await session.close()
 
+    def _raise_if_closed(self) -> None:
+        """Refuse to send after ``close()``, including a call that was
+        waiting to retry when the client was closed."""
+        if self._closed:
+            raise AlmaAPIError(
+                "AsyncAlmaAPIClient has been closed; construct a new client "
+                "instance to make further API calls."
+            )
+
     def _get_session(self) -> "aiohttp.ClientSession":
         """The pooled session, created on first use inside the running loop."""
+        self._raise_if_closed()
         if self._session is None or self._session.closed:
             # trust_env: honour HTTP(S)_PROXY / NO_PROXY like requests does.
-            self._session = aiohttp.ClientSession(trust_env=True)
+            session = aiohttp.ClientSession(trust_env=True)
+            # aiohttp resends GET, PUT and DELETE once on its own when the
+            # server drops the connection (``IDEMPOTENT_METHODS``). That
+            # would repeat a write that may already have been committed,
+            # behind ``retry_writes=False``. Every retry is decided by
+            # ``_request`` instead. aiohttp's own test client does the same.
+            session._retry_connection = False
+            self._session = session
         return self._session
 
     def _status_forcelist(self, url: str) -> Tuple[int, ...]:
@@ -298,11 +317,7 @@ class AsyncAlmaAPIClient:
                        timeout: Optional[float] = None,
                        retry_writes: Optional[bool] = None) -> AlmaResponse:
         """The single place every async call goes through."""
-        if self._closed:
-            raise AlmaAPIError(
-                "AsyncAlmaAPIClient has been closed; construct a new client "
-                "instance to make further API calls."
-            )
+        self._raise_if_closed()
         self._validate_timeout(timeout)
         url = self._build_url(endpoint)
         headers = self._prepare_headers(content_type)
@@ -341,6 +356,19 @@ class AsyncAlmaAPIClient:
                 raise AlmaAPIError(
                     f"{method} {endpoint}: could not connect to Alma "
                     "(request was not sent)"
+                ) from masked_exception(e)
+            except (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError) as e:
+                # The connection dropped after the request may have been
+                # sent: Alma may have acted on it. Only retried when the
+                # caller allows repeats (GET, or ``retry_writes``).
+                if retryable and attempt < self.max_retries:
+                    await self._wait_before_retry(method, endpoint, attempt, None, None)
+                    attempt += 1
+                    continue
+                self.logger.error("Alma connection dropped", method=method, endpoint=endpoint)
+                raise AlmaAPIError(
+                    f"{method} {endpoint}: the connection to Alma dropped "
+                    "(outcome unknown)"
                 ) from masked_exception(e)
             except asyncio.TimeoutError as e:
                 # aiohttp cannot say whether Alma got the request, so a

@@ -301,3 +301,85 @@ def test_library_imports_without_aiohttp():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "OK"
+
+
+# --- review fixes: no hidden write repeats, no send after close ---------------
+
+class _DroppingServer:
+    """A real TCP server that reads each request and hangs up without
+    answering, counting the requests it received. Exercises aiohttp's real
+    transport (aioresponses replaces it)."""
+
+    def __init__(self):
+        self.requests = []
+
+    async def handle(self, reader, writer):
+        head = await reader.readuntil(b"\r\n\r\n")
+        self.requests.append(head.split(b" ", 1)[0].decode())
+        writer.close()
+
+
+def _run_against_dropping_server(verb, **client_kwargs):
+    server_state = _DroppingServer()
+
+    async def go():
+        server = await asyncio.start_server(server_state.handle, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            async with AsyncAlmaAPIClient(
+                "SANDBOX", host=f"http://127.0.0.1:{port}", **client_kwargs
+            ) as client:
+                await getattr(client, verb)(_BIB)
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    with pytest.raises(AlmaAPIError, match="dropped") as info:
+        asyncio.run(go())
+    return server_state.requests, info.value
+
+
+@pytest.fixture
+def no_proxy(monkeypatch):
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy",
+                 "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+
+
+@pytest.mark.parametrize("verb", ["put", "delete"])
+def test_dropped_connection_does_not_resend_write(verb, no_proxy, sleeps):
+    """aiohttp would resend PUT/DELETE once on its own; it must not."""
+    requests_seen, error = _run_against_dropping_server(verb)
+    assert requests_seen == [verb.upper()]
+    assert "outcome unknown" in str(error)
+    assert sleeps == []
+
+
+def test_dropped_connection_retries_get_by_our_rules(no_proxy, sleeps):
+    requests_seen, _ = _run_against_dropping_server("get", max_retries=2)
+    assert requests_seen == ["GET", "GET", "GET"]  # first try + 2 of ours, none of aiohttp's
+    assert sleeps == [1.0, 2.0]
+
+
+def test_close_during_backoff_stops_the_retry():
+    """A call waiting to retry after a 429 must not send again once closed."""
+    async def go():
+        client = AsyncAlmaAPIClient("SANDBOX")
+
+        async def close_while_waiting(_seconds):
+            await client.close()
+
+        with patch("almaapitk.aio._async_sleep", close_while_waiting):
+            try:
+                await client.get(_BIB)
+            finally:
+                assert client._session is None  # no session left behind
+
+    with aioresponses() as m:
+        m.get(_BIB_URL, status=429, payload=_error_body(), headers=_JSON)
+        m.get(_BIB_URL, payload={}, headers=_JSON)
+        with pytest.raises(AlmaAPIError, match="closed"):
+            asyncio.run(go())
+        assert len(_calls(m)) == 1

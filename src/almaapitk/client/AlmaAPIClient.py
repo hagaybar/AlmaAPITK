@@ -11,7 +11,8 @@ import urllib3.exceptions
 import copy
 import json
 from functools import cached_property
-from typing import Optional, Dict, Any, Iterator, Tuple, TYPE_CHECKING
+from typing import Optional, Dict, Any, Callable, Iterator, Tuple, TYPE_CHECKING
+from urllib.parse import urlsplit
 import time
 from collections import deque
 from requests.adapters import HTTPAdapter
@@ -109,10 +110,18 @@ class _BoundedRetry(Retry):
                  **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.retry_after_max = retry_after_max
+        # Issue #318: hooks the client sets so a retry is logged and paced.
+        # ``on_retry(method, url, reason, attempt, wait)`` runs when urllib3
+        # decides to try again; ``before_retry()`` runs after the wait,
+        # just before the repeated request is sent.
+        self.on_retry: Optional[Callable[..., None]] = None
+        self.before_retry: Optional[Callable[[], None]] = None
 
     def new(self, **kw: Any) -> "_BoundedRetry":
         retry = super().new(**kw)
         retry.retry_after_max = self.retry_after_max
+        retry.on_retry = self.on_retry
+        retry.before_retry = self.before_retry
         return retry
 
     def get_retry_after(self, response: Any) -> Optional[float]:
@@ -137,7 +146,25 @@ class _BoundedRetry(Retry):
             and not _failed_before_sending(error)
         ):
             raise error.with_traceback(_stacktrace)
-        return super().increment(method, url, response, error, _pool, _stacktrace)
+        new_retry = super().increment(method, url, response, error, _pool, _stacktrace)
+        if self.on_retry is not None:
+            if error is not None:
+                reason = type(error).__name__
+            else:
+                reason = f"HTTP {getattr(response, 'status', None)}"
+            wait = None
+            if response is not None and new_retry.respect_retry_after_header:
+                wait = new_retry.get_retry_after(response)
+            if not wait:
+                wait = new_retry.get_backoff_time()
+            self.on_retry(method, url, reason, len(new_retry.history) + 1, wait)
+        return new_retry
+
+    def sleep(self, response: Any = None) -> None:
+        """Wait as urllib3 does, then let the client pace the retry."""
+        super().sleep(response)
+        if self.before_retry is not None:
+            self.before_retry()
 
 
 # Mapping of Alma hosting regions to their public API base URLs.
@@ -757,6 +784,10 @@ class AlmaAPIClient:
             max_retries: Total number of retries the mounted HTTPAdapter
                 should attempt on retryable responses (429 and 5xx).
                 Must be an ``int >= 0``. Ignored when ``retry`` is given.
+                Each automatic retry is logged at WARNING ("Retrying
+                request", with method, endpoint, attempt, reason and
+                wait) and counts toward ``rate_limit`` like any other
+                request (issue #318).
             backoff_factor: Exponential backoff multiplier passed to
                 ``urllib3.util.Retry``. With ``backoff_factor=1`` the wait
                 schedule between attempts is roughly 1s, 2s, 4s, ...
@@ -767,7 +798,8 @@ class AlmaAPIClient:
                 ``backoff_factor`` are ignored — this is the escape hatch
                 for advanced callers who need to tune fields not exposed
                 by the simple kwargs (allowed_methods, raise_on_status,
-                etc.).
+                etc.). Retries made by a caller's own policy are neither
+                logged nor counted toward ``rate_limit``.
             timeout: Default per-request timeout in seconds. ``None``
                 falls back to ``DEFAULT_REQUEST_TIMEOUT`` (60s). Must be
                 a positive number when supplied. Per-call
@@ -793,7 +825,9 @@ class AlmaAPIClient:
                 requests/sec and 300 requests/min in Sandbox. The value is
                 used as given, never capped to those numbers. The limit is
                 per client instance in one process: separate processes or
-                clients do not share a budget. Must be an ``int >= 1``.
+                clients do not share a budget. Automatic retries count as
+                requests and wait for room in the window too. Must be an
+                ``int >= 1``.
 
         Raises:
             AlmaValidationError: If ``max_retries`` is negative or not an
@@ -1021,6 +1055,7 @@ class AlmaAPIClient:
             if self._retry_override is not None
             else self._build_retry(self._max_retries, self._backoff_factor)
         )
+        self._attach_retry_hooks(retry_policy)
         adapter = HTTPAdapter(max_retries=retry_policy)
         self._session.mount("https://", adapter)
         self._session.mount("http://", adapter)
@@ -1032,11 +1067,41 @@ class AlmaAPIClient:
                 self._max_retries, self._backoff_factor,
                 ANALYTICS_RETRY_STATUS_FORCELIST,
             )
+            self._attach_retry_hooks(analytics_retry)
             self._session.mount(
                 self._build_url(ANALYTICS_ENDPOINT_PREFIX),
                 HTTPAdapter(max_retries=analytics_retry),
             )
 
+    def _attach_retry_hooks(self, retry_policy: Retry) -> None:
+        """Make the library's own retries visible and paced (issue #318).
+
+        A caller's own ``retry=`` object is left untouched: only a policy
+        built by the client (a ``_BoundedRetry``) gets the hooks.
+        """
+        if isinstance(retry_policy, _BoundedRetry):
+            retry_policy.on_retry = self._log_retry
+            retry_policy.before_retry = self._enforce_rate_limit
+
+    def _log_retry(self, method: Optional[str], url: Optional[str],
+                   reason: str, attempt: int, wait: float) -> None:
+        """Log one automatic retry at WARNING (issue #318).
+
+        Gives the endpoint without the query string or host, so neither
+        the key nor query parameters reach the log.
+        """
+        path = urlsplit(url or "").path
+        base_path = urlsplit(self.base_url).path.rstrip("/")
+        if base_path and path.startswith(base_path):
+            path = path[len(base_path):]
+        self.logger.warning(
+            "Retrying request",
+            method=method,
+            endpoint=path.lstrip("/"),
+            attempt=attempt,
+            reason=reason,
+            wait_seconds=round(wait, 3),
+        )
 
     def _load_configuration(self) -> None:
         """Load configuration based on environment.

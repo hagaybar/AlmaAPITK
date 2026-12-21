@@ -266,3 +266,142 @@ def test_bulk_call_inside_a_loop_points_to_the_async_form(clock):
 
     result = asyncio.run(run())
     assert isinstance(result, BulkResult) and len(result.successes) == 1
+
+
+# --- review findings on PR #337 -------------------------------------------
+
+def test_operation_raising_before_its_await_is_an_item_failure(clock):
+    """A lambda that builds the coroutine can fail on a bad item; that is a
+    row error, not the end of the batch."""
+    with aioresponses() as m:
+        m.get(_bib_url(1), payload={"n": 1}, headers=_JSON)
+        result = bulk_call(
+            _client(), [{}, {"id": 1}],
+            lambda c, row: c.get(f"almaws/v1/bibs/bib_{row['id']}"),
+        )
+    assert [e.index for e in result.errors] == [0]
+    assert isinstance(result.errors[0].exception, KeyError)
+    assert [s.index for s in result.successes] == [1]
+
+
+def test_sync_operation_lets_items_in_flight_finish(clock):
+    finished = []
+    release = {}
+
+    async def slow_async(client, n):
+        await release["event"].wait()
+        finished.append(n)
+        return n
+
+    def op(client, n):
+        if n == 0:
+            return slow_async(client, n)
+        # Item 0 is still in flight; it ends a moment after this misuse.
+        asyncio.get_running_loop().call_later(0.01, release["event"].set)
+        return n  # not awaitable: the caller passed a sync function
+
+    async def run():
+        release["event"] = asyncio.Event()
+        with pytest.raises(TypeError, match="async"):
+            await bulk_call_async(_client(), [0, 1, 2], op, max_concurrency=2)
+
+    asyncio.run(run())
+    assert finished == [0]  # the in-flight item was not cancelled
+
+
+def test_bulk_call_async_replaces_a_session_from_another_loop(clock):
+    client = _client()
+
+    async def first():
+        client._get_session()  # opened under this loop, never closed
+
+    asyncio.run(first())
+    stale = client._session
+
+    used = []
+
+    async def fetch_and_note(c, n):
+        used.append(c._get_session())
+        return await _fetch(c, n)
+
+    async def second():
+        with aioresponses() as m:
+            m.get(_bib_url(0), payload={"n": 0}, headers=_JSON)
+            result = await bulk_call_async(client, [0], fetch_and_note)
+        await client.close()
+        return result
+
+    result = asyncio.run(second())
+    assert result.errors == [] and len(result.successes) == 1
+    assert used and used[0] is not stale
+
+
+def test_run_retry_writes_does_not_leak_to_other_callers(clock):
+    async def run():
+        client = _client()
+        outside = {}
+
+        async def other_caller():
+            try:
+                await client.post("almaws/v1/bibs/bib_9", data={})
+            except AlmaServerError as exc:
+                outside["error"] = exc
+
+        with aioresponses() as m:
+            m.post(_bib_url(9), status=503, payload=_error_body("T503"), headers=_JSON)
+            m.post(_bib_url(9), payload={}, headers=_JSON)
+            other = asyncio.create_task(other_caller())
+            await bulk_call_async(client, [0], lambda c, n: asyncio.sleep(0, n),
+                                  retry_writes=True)
+            await other
+        await client.close()
+        return outside
+
+    outside = asyncio.run(run())
+    assert isinstance(outside.get("error"), AlmaServerError)  # not retried
+
+
+def test_pacer_spaces_requests_after_an_event_loop_stall(clock):
+    """Codex review on PR #337: overdue reservations must not send together."""
+    gate = {}
+
+    async def stalled_sleep(seconds):
+        target = clock["now"] + seconds
+        await gate["open"].wait()
+        clock["now"] = max(clock["now"], target)
+
+    async def run():
+        gate["open"] = asyncio.Event()
+        pacer = _Pacer(rps=10, per_minute=300)
+        starts = []
+
+        async def one():
+            await pacer.wait()
+            starts.append(clock["now"])
+
+        tasks = [asyncio.create_task(one()) for _ in range(3)]
+        for _ in range(5):
+            await asyncio.sleep(0)
+        clock["now"] += 5.0  # the loop stalled for 5 seconds
+        gate["open"].set()
+        await asyncio.gather(*tasks)
+        return starts
+
+    with patch("almaapitk.aio._async_sleep", stalled_sleep):
+        starts = asyncio.run(run())
+    assert starts[0] == pytest.approx(1000.0)
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert all(gap >= 0.1 - 1e-9 for gap in gaps), starts
+
+
+def test_raise_mode_leaves_unread_rows_in_the_iterator(clock):
+    """Codex review on PR #337: a stopped run must not swallow the next row."""
+    async def op(client, n):
+        if n == 1:
+            raise ValueError("bad row")
+        return n
+
+    rows = iter(range(6))
+    with pytest.raises(BulkCallError):
+        bulk_call(_client(), rows, op, on_error="raise", max_concurrency=1)
+    assert list(rows) == [2, 3, 4, 5]

@@ -170,6 +170,7 @@ class Analytics:
         *,
         max_pages: Optional[int] = None,
         max_empty_pages: int = 20,
+        max_repeated_pages: int = 5,
         max_stall_seconds: float = 600,
         empty_page_delay: float = 2.0,
         should_stop: Optional[Callable[[], bool]] = None,
@@ -182,6 +183,12 @@ class Analytics:
         seconds (doubling, at most 30 s) before asking again. Any page with
         new rows resets the stall counters, so slow reports that keep
         progressing are unaffected (issue #229).
+
+        A page holding exactly the same rows as the page before it is a
+        repeat. A report may really hold repeated rows, so a few identical
+        pages in a row are kept as data; when ``max_repeated_pages``
+        identical pages arrive in a row the fetch gives up, because Alma is
+        sending the same page over and over (issue #314).
 
         Args:
             report_path: Path to the Analytics report
@@ -196,6 +203,9 @@ class Analytics:
                 raises ``AlmaAnalyticsStalledError`` (None = no cap).
             max_empty_pages: Consecutive pages without new rows after
                 which the fetch gives up (default 20).
+            max_repeated_pages: Identical non-empty pages in a row after
+                which the fetch gives up (default 5: four identical pages in
+                a row are accepted as data, the fifth raises). At least 2.
             max_stall_seconds: Seconds without new rows after which the
                 fetch gives up (default 600).
             empty_page_delay: First wait, in seconds, after an empty page.
@@ -208,8 +218,8 @@ class Analytics:
 
         Raises:
             AlmaValidationError: If an argument is invalid
-            AlmaAnalyticsStalledError: If the report stops making progress
-                or ``max_pages`` is exceeded
+            AlmaAnalyticsStalledError: If the report stops making progress,
+                keeps sending the same page, or ``max_pages`` is exceeded
             AlmaOperationCancelled: If ``should_stop`` returned True
             AlmaAPIError: If the API request fails, or the report breaks off
                 before its end (a later page without report content, or an
@@ -248,6 +258,14 @@ class Analytics:
         self._validate_fetch_controls(
             max_pages, max_empty_pages, max_stall_seconds, empty_page_delay, should_stop
         )
+        if (
+            not isinstance(max_repeated_pages, int)
+            or isinstance(max_repeated_pages, bool)
+            or max_repeated_pages < 2
+        ):
+            raise AlmaValidationError(
+                f"max_repeated_pages must be an integer of at least 2, got {max_repeated_pages!r}"
+            )
 
         if max_rows == 0:
             return []
@@ -258,6 +276,8 @@ class Analytics:
         resumption_token = None
         pages = 0
         empty_pages = 0
+        previous_rows: List[Dict[str, Any]] = []
+        identical_run = 0
         delay = empty_page_delay
         last_progress = time.monotonic()
 
@@ -284,6 +304,12 @@ class Analytics:
                     )
                 break
             pages += 1
+            identical_run = self._identical_run(rows, previous_rows, identical_run)
+            previous_rows = rows
+            if identical_run >= max_repeated_pages:
+                raise self._repeated_page_error(
+                    report_path, identical_run, max_repeated_pages, pages, len(all_rows)
+                )
             all_rows.extend(rows)
 
             self.logger.debug(f"Fetched {len(rows)} rows, total: {len(all_rows)}, finished: {is_finished}")
@@ -334,6 +360,30 @@ class Analytics:
 
         self.logger.info(f"Total rows fetched: {len(all_rows)}")
         return all_rows
+
+    @staticmethod
+    def _identical_run(
+        rows: List[Dict[str, Any]], previous_rows: List[Dict[str, Any]], run: int
+    ) -> int:
+        """Length of the run of identical non-empty pages ending with ``rows``.
+
+        Empty pages are left to the empty-page guard and end a run (#314).
+        """
+        if not rows:
+            return 0
+        return run + 1 if rows == previous_rows else 1
+
+    def _repeated_page_error(
+        self, report_path: str, run: int, limit: int, pages: int, rows: int
+    ) -> AlmaAnalyticsStalledError:
+        """Log and build the error for a report that repeats a page (#314)."""
+        message = (
+            f"Analytics report {report_path!r} made no progress: Alma sent the "
+            f"same page {run} times in a row (limit: max_repeated_pages={limit}); "
+            f"{pages} pages and {rows} rows fetched"
+        )
+        self.logger.error(message)
+        return AlmaAnalyticsStalledError(message)
 
     def _interrupted_error(
         self, report_path: str, reason: str, pages: int, rows: int

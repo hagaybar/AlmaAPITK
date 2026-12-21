@@ -8,6 +8,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from almaapitk.client.AlmaAPIClient import AlmaAPIClient, AlmaAPIError, AlmaResponse, AlmaValidationError
+from almaapitk.utils._batch_guard import _BatchGuard
 
 
 class Admin:
@@ -505,8 +506,14 @@ class Admin:
             
         Returns:
             Enhanced response with member counts added
+
+        Stops early when every remaining set is bound to fail (issue #317):
+        at once on a rejected key (HTTP 401), and after 20 rate-limit,
+        server, timeout or connection failures in a row. Sets not tried get
+        ``{'value': 'ERROR', 'error': 'Not tried: ...'}``.
         """
         
+        guard = _BatchGuard()
         sets_data = list_response.json()
         sets_list = sets_data.get('set', [])
         
@@ -517,7 +524,12 @@ class Admin:
         
         for i, set_info in enumerate(sets_list, 1):
             set_id = set_info.get('id')
-            if set_id:
+            if set_id and guard.should_stop:
+                set_info['number_of_members'] = {
+                    'value': 'ERROR',
+                    'error': guard.not_tried_error(),
+                }
+            elif set_id:
                 try:
                     # Get member count for this set
                     individual_info = self.get_set_info(set_id)
@@ -528,6 +540,7 @@ class Admin:
                     }
                     
                     self.logger.debug(f"Set {i}/{len(sets_list)}: {set_id} has {individual_info['total_members']} members")
+                    guard.record_success()
                     
                     # Rate limiting for bulk operations
                     if i % 5 == 0:
@@ -540,6 +553,12 @@ class Admin:
                         'value': 'ERROR',
                         'error': str(e)
                     }
+                    guard.record_failure(e)
+                    if guard.should_stop:
+                        self.logger.error(
+                            f"Stopping member counts early ({guard.stop_reason}); "
+                            f"{len(sets_list) - i} sets not tried"
+                        )
         
         # Update the response data
         sets_data['set'] = sets_list

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Alma Lab now shows the Alma address for methods that build it with a one-line helper, such as
+  `ResourceSharing.get_partner`, `update_partner` and `delete_partner` (#342).
+
 ## [0.9.0] — 2026-12-21
 
 ### Upgrading from 0.8.0

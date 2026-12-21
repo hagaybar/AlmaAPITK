@@ -311,12 +311,33 @@ def _literal_store_count(node: ast.AST, name: str) -> int:
     return 0
 
 
-def _resolve_templates(func: ast.AST, arg: ast.AST) -> set[str]:
+def _helper_template(arg: ast.AST, functions: dict[str, ast.FunctionDef] | None) -> str | None:
+    """Template returned by a ``self._helper(...)`` path argument whose body is a
+    single ``return`` of a literal / f-string (issue #342), else ``None``."""
+    if not functions or not isinstance(arg, ast.Call):
+        return None
+    target = arg.func
+    if not (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name)
+            and target.value.id == "self" and target.attr in functions):
+        return None
+    body = [n for n in functions[target.attr].body
+            if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+    if len(body) != 1 or not isinstance(body[0], ast.Return) or body[0].value is None:
+        return None
+    return _template(body[0].value)
+
+
+def _resolve_templates(func: ast.AST, arg: ast.AST,
+                       functions: dict[str, ast.FunctionDef] | None = None) -> set[str]:
     """Templates for a request-path argument; empty unless every binding of the
-    name in ``func`` is a plain literal / f-string assignment."""
+    name in ``func`` is a plain literal / f-string assignment, or the argument is a
+    one-line ``self.`` helper returning one."""
     direct = _template(arg)
     if direct is not None:
         return {direct}
+    helper = _helper_template(arg, functions)
+    if helper is not None:
+        return {helper}
     if not isinstance(arg, ast.Name) or arg.id in _param_names(func):
         return set()
     name = arg.id
@@ -336,7 +357,8 @@ def _resolve_templates(func: ast.AST, arg: ast.AST) -> set[str]:
     return templates
 
 
-def _function_calls(func: ast.AST) -> set[tuple[str, str]]:
+def _function_calls(func: ast.AST,
+                    functions: dict[str, ast.FunctionDef] | None = None) -> set[tuple[str, str]]:
     """``(verb, template)`` for each client call in ``func``'s own scope with a
     literal path."""
     out: set[tuple[str, str]] = set()
@@ -354,7 +376,7 @@ def _function_calls(func: ast.AST) -> set[tuple[str, str]]:
         arg = node.args[0] if node.args else next(
             (k.value for k in node.keywords if k.arg == "endpoint"), None)
         if arg is not None:
-            out.update((verb, t) for t in _resolve_templates(func, arg))
+            out.update((verb, t) for t in _resolve_templates(func, arg, functions))
     return out
 
 
@@ -362,8 +384,9 @@ def endpoint_calls(cls: type, method_name: str) -> frozenset[tuple[str, str]]:
     """``(verb, template)`` requests a method (and its helpers) sends to literal
     paths, placeholders written ``{}``, e.g. ``("GET", "/almaws/v1/bibs/{}")``."""
     calls: set[tuple[str, str]] = set()
+    functions = _class_functions(cls)
     for func in _reachable(cls, method_name):
-        calls |= _function_calls(func)
+        calls |= _function_calls(func, functions)
     return frozenset(calls)
 
 
@@ -469,7 +492,7 @@ def sent_requests(cls: type, method_name: str) -> tuple[SentRequest, ...]:
                     (k.value for k in node.keywords if k.arg == "endpoint"), None)
                 if arg is None:
                     continue
-                for template in sorted(_resolve_templates(func, arg)):
+                for template in sorted(_resolve_templates(func, arg, functions)):
                     out[SentRequest(verb, template, _query(func, node, bindings))] = None
             elif attr in functions:
                 walk(attr, _helper_bindings(functions[attr], node, bindings, params))

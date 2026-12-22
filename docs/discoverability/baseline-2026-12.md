@@ -50,6 +50,11 @@ of these differ sharply from the results below, which is the main lesson: a sing
 
 ## Second engine: DuckDuckGo (2026-12-22)
 
+Few people search on DuckDuckGo directly; it is used here because its web results come mostly
+from Bing, so it stands in for Bing. The first engine stands in for the search an AI tool runs.
+Google, which most people use, does not allow automated queries and is not measured here; its own
+Search Console report (owner set-up, see #339) is the way to see real Google searches.
+
 Same queries, `html.duckduckgo.com` (US, no login), first 10 results, one day after the Phase 1
 docs changes went live. The ranked pages are mostly older reference pages, so this still counts as
 "before"; whether the engine has re-read the changed pages is unknown.

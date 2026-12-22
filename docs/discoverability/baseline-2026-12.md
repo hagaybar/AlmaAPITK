@@ -96,3 +96,10 @@ pages; that is still the open ground.
 9. Alma API python sets add members itemized set
 10. python Alma users API update email bulk
 11. Alma API python library rate limit 429 retry
+
+## Real search data (from 2026-12-22)
+
+Google Search Console (property `https://hagaybar.github.io/AlmaAPITK/`, verified by the file
+`docs/site/google366c4567f637506d.html`; keep that file, or verification is lost) and Bing
+Webmaster Tools (imported from Search Console) report the searches that showed docs pages and the
+clicks. Owner sign-in. Read them monthly and at the Phase 5 re-run (#339, #371).

@@ -130,7 +130,7 @@ This page is generated from the library's code and the API description committed
 | GET | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_id}/requests/{request_id}` | not wrapped | Retrieve User Item Request |
 | DELETE | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | not wrapped | Withdraw Item |
 | GET | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | `BibliographicRecords.get_items` | Retrieve Item and label printing information |
-| POST | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | `BibliographicRecords.scan_in_item` | Scan-in operation on item. |
+| POST | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | `Acquisitions.receive_and_keep_in_department`, `BibliographicRecords.scan_in_item` | Scan-in operation on item. |
 | PUT | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | not wrapped | Update Item information |
 | GET | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}/booking-availability` | not wrapped | Retrieve booking availability for an Item |
 | POST | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}/loans` | not wrapped | Create user loan |

@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 - Alma Lab now shows the Alma address for methods that build it with a one-line helper, such as
   `ResourceSharing.get_partner`, `update_partner` and `delete_partner` (#342).
+- The endpoint map and Alma Lab list both writes of `Acquisitions.receive_and_keep_in_department`:
+  the receive and the scan-in, which it makes through a second domain object (#373).
 
 ## [0.9.0] — 2026-12-21
 

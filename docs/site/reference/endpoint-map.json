@@ -802,6 +802,7 @@
    "path": "/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}",
    "summary": "Scan-in operation on item.",
    "methods": [
+    "Acquisitions.receive_and_keep_in_department",
     "BibliographicRecords.scan_in_item"
    ]
   },

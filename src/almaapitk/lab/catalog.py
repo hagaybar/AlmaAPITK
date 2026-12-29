@@ -464,24 +464,63 @@ def _helper_bindings(helper: ast.AST, call: ast.Call, bindings: dict[str, str],
     return out
 
 
+def _is_self_client(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "client"
+            and isinstance(node.value, ast.Name) and node.value.id == "self")
+
+
+def _domain_object(node: ast.AST) -> type | None:
+    """The domain class of ``SomeDomain(self.client)`` or ``self.client.<area>``."""
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and len(node.args) == 1 and _is_self_client(node.args[0])):
+        return DOMAINS.get(node.func.id)
+    if isinstance(node, ast.Attribute) and _is_self_client(node.value):
+        return DOMAINS.get(ALIASES.get(node.attr, ""))
+    return None
+
+
+def _domain_calls(func: ast.AST):
+    """Yield ``(class, method, node)`` for calls ``func`` makes on a second domain
+    object: built in place, or held in a name bound to one exactly once (#373)."""
+    nodes = list(_own_nodes(func))
+    held: dict[str, type] = {}
+    for n in nodes:
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+            cls = _domain_object(n.value)
+            if cls is not None:
+                held[n.targets[0].id] = cls
+    for name in list(held):
+        stores = sum(isinstance(n, ast.Name) and n.id == name and not isinstance(n.ctx, ast.Load)
+                     for n in nodes)
+        if stores != 1 or name in _param_names(func) or any(_binds_name(n, name) for n in nodes):
+            del held[name]
+    for n in nodes:
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+            target = n.func.value
+            cls = held.get(target.id) if isinstance(target, ast.Name) else _domain_object(target)
+            if cls is not None:
+                yield cls, n.func.attr, n
+
+
 @lru_cache(maxsize=None)
 def sent_requests(cls: type, method_name: str) -> tuple[SentRequest, ...]:
-    """Requests a method (and the ``self.`` helpers it calls) sends to literal paths,
-    with the query it passes. Literal arguments a method hands to a helper are
+    """Requests a method (and the ``self.`` helpers and other domain objects it calls)
+    sends to literal paths, with the query it passes. Literal arguments a method hands to a helper are
     followed, so a convenience wrapper shows its fixed ``op``."""
-    functions = _class_functions(cls)
     out: dict[SentRequest, None] = {}
-    seen: set[tuple[str, tuple]] = set()
+    seen: set[tuple[type, str, tuple]] = set()
 
-    def walk(name: str, bindings: dict[str, str]) -> None:
-        key = (name, tuple(sorted(bindings.items())))
+    def walk(cls: type, name: str, bindings: dict[str, str]) -> None:
+        functions = _class_functions(cls)
+        key = (cls, name, tuple(sorted(bindings.items())))
         if name not in functions or key in seen:
             return
         seen.add(key)
         func = functions[name]
         params = _param_names(func) - {"self"}
         own = {id(n) for n in _own_nodes(func)}  # as endpoint_calls: nested scopes are not entered
-        calls = sorted((c for c in _self_calls(func) if id(c[2]) in own),
+        calls = sorted([*(c for c in _self_calls(func) if id(c[2]) in own),
+                        *_domain_calls(func)],
                        key=lambda c: (c[2].lineno, c[2].col_offset))
         for kind, attr, node in calls:
             if kind == "client":
@@ -494,10 +533,13 @@ def sent_requests(cls: type, method_name: str) -> tuple[SentRequest, ...]:
                     continue
                 for template in sorted(_resolve_templates(func, arg, functions)):
                     out[SentRequest(verb, template, _query(func, node, bindings))] = None
-            elif attr in functions:
-                walk(attr, _helper_bindings(functions[attr], node, bindings, params))
+            else:  # a ``self.`` helper, or a method of another domain
+                owner = cls if kind == "self" else kind
+                helper = _class_functions(owner).get(attr)
+                if helper is not None:
+                    walk(owner, attr, _helper_bindings(helper, node, bindings, params))
 
-    walk(method_name, {})
+    walk(cls, method_name, {})
     return tuple(out)
 
 

@@ -33,18 +33,24 @@ of these differ sharply from the results below, which is the main lesson: a sing
 | 5 | Alma analytics API python pagination resumption token | not found | No Alma-specific Python answer at all (an open niche) |
 | 6 | python ex libris alma api update MARC pymarc | 5 (PyPI) | almar, a Code4Lib article, almapy |
 | 7 | almaapitk | not found | Results about Almaty; the exact name is not matched |
-| 8 | python Alma API get item by barcode | not found | Library wikis, a Ruby gem, almapi-wrapper docs |
+| 8 | python Alma API get item by barcode | not found | Library wikis, a Ruby gem, almapi-wrapper docs (missing feature: the library has no barcode lookup, #346) |
 | 9 | Alma API python sets add members itemized set | not found | almapi-wrapper docs, library guides |
 | 10 | python Alma users API update email bulk | not found | Alma UI documentation, other vendors |
 | 11 | Alma API python library rate limit 429 retry | 9 (PyPI) | almapy 1st, whose page describes rate limiting and retries; the AlmaAPITK snippet showed no retry or 429 logic, although the library has both |
 
 ## What it suggests (to test, not conclusions)
 
-- Generic "Alma Python client" queries already find the PyPI page. Task queries (holdings, barcode,
-  sets, borrowing requests, Analytics paging) find no AlmaAPITK page, even where the library does
-  exactly that task. This supports task-shaped recipe pages (#339, W1).
-- The PyPI page (the README) does not mention retries, rate limits or Analytics paging, so a search
-  snippet cannot show them. This supports the README task table (#339, W2).
+- Generic "Alma Python client" queries already find the PyPI page. Task queries (holdings, sets,
+  borrowing requests, Analytics paging) find no AlmaAPITK page, although the library does exactly
+  that task. This supports task-shaped recipe pages (#339, W1).
+- The barcode query (8) also finds no AlmaAPITK page, but for another reason: the library has no
+  item-by-barcode lookup yet (#346). A page cannot fix that, and a better rank after the feature
+  ships is not a result of the documentation work.
+- The README already mentions these topics (at v0.9.0: "Analytics reports with pagination
+  (ResumptionToken)", "A GET is retried on 429 and server errors"), but the search snippet for the
+  rate-limit query did not show them. So missing words do not explain the poor results for those
+  queries. The README task table (#339, W2) is a test of whether naming the tasks near the top
+  helps, not of adding words that were absent.
 - The exact name was not matched by this engine, so even someone told the name may not find it by
   search; PyPI and GitHub metadata (#339, W3) matter for name lookups too.
 
@@ -73,8 +79,9 @@ docs changes went live. The ranked pages are mostly older reference pages, so th
 | 10 | python Alma users API update email bulk | not found | Ex Libris staff documentation |
 | 11 | Alma API python library rate limit 429 retry | not found | generic rate-limit articles |
 
-**What the two engines together suggest.** The engines disagree sharply: here the docs site ranks
-for 6 of 11 queries and owns the exact name, while the first engine found no AlmaAPITK page for
+**What the two engines together suggest.** The engines disagree sharply: here an
+AlmaAPITK page ranks for 6 of the 10 task and library queries (4 docs-site pages: 1, 4, 5 and 9;
+2 PyPI pages: 2 and 3) and the exact name (query 7) ranks first, while the first engine found no AlmaAPITK page for
 most task queries and did not match the name at all. The earlier exploratory run (holdings 3rd,
 borrowing request 8th) looks closer to this engine. Results depend heavily on the engine, so the
 Phase 5 re-run must use both, with the same queries.

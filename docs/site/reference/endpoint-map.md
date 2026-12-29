@@ -6,7 +6,7 @@ description: "Which Ex Libris Alma REST API endpoints AlmaAPITK wraps, and the P
 
 Every operation in Ex Libris' published Alma REST API description, with the AlmaAPITK method that calls it. 110 of 304 operations are wrapped. For the rest, `client.raw_request` sends any request with the same authentication, retries and errors (see [Raw requests](../guides/raw-requests.md)).
 
-This page is generated from the library's code and the API description committed in the repository, so it matches the release it ships with. Machine-readable copy: [endpoint-map.json](endpoint-map.json).
+This page is generated from the library's code and the API description committed in the repository. It follows the current `main` branch, so it can be ahead of the latest PyPI release: a method listed here may not be in the version you installed yet. Machine-readable copy: [endpoint-map.json](endpoint-map.json).
 
 ## Acquisitions
 
@@ -130,7 +130,7 @@ This page is generated from the library's code and the API description committed
 | GET | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_id}/requests/{request_id}` | not wrapped | Retrieve User Item Request |
 | DELETE | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | not wrapped | Withdraw Item |
 | GET | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | `BibliographicRecords.get_items` | Retrieve Item and label printing information |
-| POST | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | `BibliographicRecords.scan_in_item` | Scan-in operation on item. |
+| POST | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | `Acquisitions.receive_and_keep_in_department`, `BibliographicRecords.scan_in_item` | Scan-in operation on item. |
 | PUT | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}` | not wrapped | Update Item information |
 | GET | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}/booking-availability` | not wrapped | Retrieve booking availability for an Item |
 | POST | `/almaws/v1/bibs/{mms_id}/holdings/{holding_id}/items/{item_pid}/loans` | not wrapped | Create user loan |

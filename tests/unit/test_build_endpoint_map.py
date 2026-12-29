@@ -26,3 +26,10 @@ def test_unwrapped_operations_say_so():
     markdown = build()[0]
     assert "not wrapped" in markdown
     assert "client.raw_request" in markdown
+
+
+def test_page_says_it_follows_main_not_a_release():
+    """The docs site is rebuilt from ``main``, so the map may be ahead of PyPI (#374)."""
+    markdown = build()[0]
+    assert "matches the release" not in markdown
+    assert "`main` branch" in markdown and "ahead of the latest PyPI release" in markdown

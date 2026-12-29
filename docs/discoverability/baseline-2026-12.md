@@ -79,8 +79,9 @@ docs changes went live. The ranked pages are mostly older reference pages, so th
 | 10 | python Alma users API update email bulk | not found | Ex Libris staff documentation |
 | 11 | Alma API python library rate limit 429 retry | not found | generic rate-limit articles |
 
-**What the two engines together suggest.** The engines disagree sharply: here the docs site ranks
-for 6 of 11 queries and owns the exact name, while the first engine found no AlmaAPITK page for
+**What the two engines together suggest.** The engines disagree sharply: here an
+AlmaAPITK page ranks for 6 of the 10 task and library queries (4 docs-site pages: 1, 4, 5 and 9;
+2 PyPI pages: 2 and 3) and the exact name (query 7) ranks first, while the first engine found no AlmaAPITK page for
 most task queries and did not match the name at all. The earlier exploratory run (holdings 3rd,
 borrowing request 8th) looks closer to this engine. Results depend heavily on the engine, so the
 Phase 5 re-run must use both, with the same queries.

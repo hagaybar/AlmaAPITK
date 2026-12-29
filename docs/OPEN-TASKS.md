@@ -22,27 +22,18 @@ Last updated: 2026-12-29 (only the lines on faults #349 to #368)
 - #353, #354 (Analytics: a finished report, or one whose rows really repeat, stops with an error) — after them
 - Backlog: api-coverage and enhancement issues — see labels; no action now
 
-## Small known faults
-Real but small or unlikely. Each has a closed issue with the details. **Before changing one of these files, read
-its lines here;** fix what fits the change and delete the line. Reopen the issue if it happens in real use.
-
-`src/almaapitk/client/AlmaAPIClient.py`
-- #351 (walking a paged list fails when two neighbouring pages hold equal records)
-- #352 (a list raises when the endpoint ignores the offset and over-reports its total)
-
-`src/almaapitk/domains/analytics.py`
-- #356, #357 (a stuck report that alternates between pages, or with an empty page, runs for ever)
-
-`src/almaapitk/domains/resource_sharing.py`
-- #358 (a partner with a profile type the toolkit doesn't list can't be created or updated)
-- #359 (editing a RAPID or BLDSS partner may fail on the password field; not checked in the SANDBOX)
-
-`src/almaapitk/aio.py`
-- #363 (a read that times out is not retried)
-- #365 (one client reused across several `asyncio.run()` batches fails)
-
 ## Other
 - TAU-Alma-letters (7th consumer) has almaapitk 0.7.0 on `dev` only — reaches main/prod with its own release
 - Owner: install updated Alma skills in WSL (claude-toolkit `./install-skills.sh`)
 - "Loopholes with upstream consequences" issues filed 2026-11-10 in 13 repos — untouched
 - Possible issue: `approve_invoice` is a misleading name for `op=process_invoice` — file?
+- **Small known faults: keep these lines when updating this file, although their issues are closed.** Real but
+  small or unlikely; the closed issues hold the details. Before changing one of these files, read its lines here,
+  fix what fits the change, and delete a line only once it is fixed. Reopen the issue if it happens in real use.
+  - `src/almaapitk/client/AlmaAPIClient.py`: #351 (walking a paged list fails when two neighbouring pages hold equal records) — fix with the next change there
+  - `src/almaapitk/client/AlmaAPIClient.py`: #352 (a list raises when the endpoint ignores the offset and over-reports its total) — fix with the next change there
+  - `src/almaapitk/domains/analytics.py`: #356, #357 (a stuck report that alternates between pages, or with an empty page, runs for ever) — fix with the next change there
+  - `src/almaapitk/domains/resource_sharing.py`: #358 (a partner with a profile type the toolkit doesn't list can't be created or updated) — fix with the next change there
+  - `src/almaapitk/domains/resource_sharing.py`: #359 (editing a RAPID or BLDSS partner may fail on the password field) — first check in the SANDBOX
+  - `src/almaapitk/aio.py`: #363 (a read that times out is not retried) — fix with the next change there
+  - `src/almaapitk/aio.py`: #365 (one client reused across several `asyncio.run()` batches fails) — fix with the next change there

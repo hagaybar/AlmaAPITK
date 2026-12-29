@@ -131,8 +131,20 @@ Calls that used to carry on quietly now raise. Scripts that call these should ex
 - A POST whose answer is lost to a broken connection is no longer resent; the error is raised (#323).
 - `Users.extract_user_emails` entries lost the `type` and `original_entry` keys (#244).
 - Error messages, reprs and log lines are masked for personal data (#256); returned data is not.
+  `repr()` of an `AlmaAPIError` or `AlmaValidationError` shows only the masked message, not the
+  constructor arguments.
 
-Everything else is additive: new options are off by default and existing calls are unchanged.
+These calls keep working but can give a different result:
+
+- `Acquisitions.check_pol_invoiced` reads past the first 100 invoices and the first 100 lines of an
+  invoice (#320), so `create_invoice_with_lines(check_duplicates=True)` can refuse an invoice it
+  used to create.
+- `ResourceSharing.create_lending_request` sends `mms_id` and `requested_media` as plain strings,
+  not wrapped in `{"value": ...}` (#242, #243).
+- `redact_sensitive_data(data, patterns)` adds `patterns` to the built-in list instead of replacing
+  it.
+
+New options are off by default. Smaller changes are listed under Changed and Fixed below.
 
 ### Added
 

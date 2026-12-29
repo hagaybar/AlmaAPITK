@@ -68,6 +68,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
 import requests.structures
+import requests.utils
 
 from almaapitk.alma_logging import get_logger
 from almaapitk.client.AlmaAPIClient import (
@@ -163,21 +164,29 @@ class _BufferedResponse:
         return f"<_BufferedResponse [{self.status_code}]>"
 
 
-def _normalise_params(params: Optional[Dict[str, Any]]) -> Optional[List[Tuple[str, str]]]:
-    """Encode query parameters the way ``requests`` does.
+def _param_text(value: Any) -> str:
+    """One query key or value as text; bytes are read as UTF-8."""
+    return value.decode("utf-8") if isinstance(value, bytes) else str(value)
 
-    ``None`` values are dropped, a list or tuple repeats the key, and every
-    other value is sent as ``str(value)``. aiohttp on its own rejects
+
+def _normalise_params(params: Any) -> Optional[List[Tuple[str, str]]]:
+    """Encode query parameters the way ``requests`` does (issue #366).
+
+    ``params`` is a dict or an iterable of ``(key, value)`` pairs. ``None``
+    values are dropped, any iterable value but ``str`` / ``bytes`` (list,
+    tuple, set, generator, ...) repeats the key, ``bytes`` are decoded, and
+    every other value is sent as ``str(value)``. aiohttp on its own rejects
     ``bool`` and ``None`` values.
     """
     if not params:
         return None
     pairs: List[Tuple[str, str]] = []
-    for key, value in params.items():
-        values: Iterable[Any] = value if isinstance(value, (list, tuple)) else [value]
+    for key, value in requests.utils.to_key_val_list(params):
+        single = isinstance(value, (str, bytes)) or not hasattr(value, "__iter__")
+        values: Iterable[Any] = [value] if single else value
         for item in values:
             if item is not None:
-                pairs.append((str(key), str(item)))
+                pairs.append((_param_text(key), _param_text(item)))
     return pairs
 
 

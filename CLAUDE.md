@@ -37,6 +37,8 @@ Work issues directly from GitHub (the chunk pipeline was retired in 2026-10; it 
 in `docs/archive/chunk-pipeline/`). The loop:
 
 1. One issue, or a small group of related issues (grouped by GitHub milestone), per branch.
+   Before changing code, read the lines about that file in `docs/OPEN-TASKS.md` (`grep -n '<file name>'`). Fix
+   what your change touches anyway, and delete the line; if your lane doesn't include `docs/`, name the line in the PR.
 2. Bugs: R10 test first. Features: tests alongside the code.
 3. Before the PR, run `make check` (smoke_import + the CI/release test set).
 4. PR → CI green → review (`/code-review`) → merge when the user asks.

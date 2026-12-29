@@ -41,7 +41,9 @@ in `docs/archive/chunk-pipeline/`). The loop:
    what your change touches anyway, and delete the line; if your lane doesn't include `docs/`, name the line in the PR.
 2. Bugs: R10 test first. Features: tests alongside the code.
 3. Before the PR, run `make check` (smoke_import + the CI/release test set).
-4. PR → CI green → review (`/code-review`) → merge when the user asks.
+4. PR → CI green → the agent merges it and tells the owner; no review and no asking (owner, 2026-12-29). Merge with
+   `gh pr merge <n> -R hagaybar/AlmaAPITK --squash --match-head-commit <full sha>`. A change to `CLAUDE.md`, `AGENTS.md`, `.claude/` or `.github/`
+   still needs a review and the owner. So does a release: never push a `v*` tag without the owner's word.
 5. If a change alters API request/response shapes, run the live SANDBOX smokes before the next
    release: `poetry run python -m scripts.regression_smoke` (needs `ALMA_SB_API_KEY` and local
    fixtures; this is not a release gate).
@@ -70,9 +72,9 @@ Work can start from the owner's agent board, one agent per card and one issue pe
 
 ## Auto-build (the owner's agent board)
 
-An issue can start on the board without the owner picking it; merging always stays with the owner.
-A merge to `main` releases nothing (a release needs a `v*` tag, and consumers move only when the
-owner bumps them).
+An issue can start on the board without the owner picking it, and its PR merges once CI is green (see "How work is done").
+A merge to `main` releases nothing; it does republish the documentation site when the docs or `src/` changed, which is
+fine without asking. A release needs a `v*` tag, and consumers move only when the owner bumps them.
 - Add `auto-build: safe` only when all hold: risk low; one lane named, not `*`; no decision or task
   for the owner; no Alma call, not even Sandbox (so no coverage issue that asks for a SANDBOX
   integration test); no release, tag or version bump; no change to an existing public name,

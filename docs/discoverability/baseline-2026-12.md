@@ -33,16 +33,19 @@ of these differ sharply from the results below, which is the main lesson: a sing
 | 5 | Alma analytics API python pagination resumption token | not found | No Alma-specific Python answer at all (an open niche) |
 | 6 | python ex libris alma api update MARC pymarc | 5 (PyPI) | almar, a Code4Lib article, almapy |
 | 7 | almaapitk | not found | Results about Almaty; the exact name is not matched |
-| 8 | python Alma API get item by barcode | not found | Library wikis, a Ruby gem, almapi-wrapper docs |
+| 8 | python Alma API get item by barcode | not found | Library wikis, a Ruby gem, almapi-wrapper docs (missing feature: the library has no barcode lookup, #346) |
 | 9 | Alma API python sets add members itemized set | not found | almapi-wrapper docs, library guides |
 | 10 | python Alma users API update email bulk | not found | Alma UI documentation, other vendors |
 | 11 | Alma API python library rate limit 429 retry | 9 (PyPI) | almapy 1st, whose page describes rate limiting and retries; the AlmaAPITK snippet showed no retry or 429 logic, although the library has both |
 
 ## What it suggests (to test, not conclusions)
 
-- Generic "Alma Python client" queries already find the PyPI page. Task queries (holdings, barcode,
-  sets, borrowing requests, Analytics paging) find no AlmaAPITK page, even where the library does
-  exactly that task. This supports task-shaped recipe pages (#339, W1).
+- Generic "Alma Python client" queries already find the PyPI page. Task queries (holdings, sets,
+  borrowing requests, Analytics paging) find no AlmaAPITK page, although the library does exactly
+  that task. This supports task-shaped recipe pages (#339, W1).
+- The barcode query (8) also finds no AlmaAPITK page, but for another reason: the library has no
+  item-by-barcode lookup yet (#346). A page cannot fix that, and a better rank after the feature
+  ships is not a result of the documentation work.
 - The README already mentions these topics (at v0.9.0: "Analytics reports with pagination
   (ResumptionToken)", "A GET is retried on 429 and server errors"), but the search snippet for the
   rate-limit query did not show them. So missing words do not explain the poor results for those

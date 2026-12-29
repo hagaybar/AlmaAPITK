@@ -66,8 +66,10 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
+from urllib.parse import urlencode
 
 import requests.structures
+import requests.utils
 
 from almaapitk.alma_logging import get_logger
 from almaapitk.client.AlmaAPIClient import (
@@ -89,8 +91,10 @@ from almaapitk.redaction import masked_exception
 
 try:  # The ``async`` extra; optional so the core install stays small.
     import aiohttp
+    import yarl  # aiohttp's own URL type; always installed with it
 except ImportError:  # pragma: no cover - exercised in a subprocess test
     aiohttp = None  # type: ignore[assignment]
+    yarl = None  # type: ignore[assignment]
 
 __all__ = [
     "AsyncAlmaAPIClient",
@@ -163,22 +167,37 @@ class _BufferedResponse:
         return f"<_BufferedResponse [{self.status_code}]>"
 
 
-def _normalise_params(params: Optional[Dict[str, Any]]) -> Optional[List[Tuple[str, str]]]:
-    """Encode query parameters the way ``requests`` does.
+def _encode_query(params: Any) -> str:
+    """The query string ``requests`` would build for ``params`` (issue #366).
 
-    ``None`` values are dropped, a list or tuple repeats the key, and every
-    other value is sent as ``str(value)``. aiohttp on its own rejects
-    ``bool`` and ``None`` values.
+    ``params`` is a dict or an iterable of ``(key, value)`` pairs. ``None``
+    values are dropped, any iterable value but ``str`` / ``bytes`` (list,
+    tuple, set, generator, ...) repeats the key, ``bytes`` are
+    percent-encoded as they are (they need not be UTF-8), and every other
+    value is sent as ``str(value)``.
     """
     if not params:
-        return None
-    pairs: List[Tuple[str, str]] = []
-    for key, value in params.items():
-        values: Iterable[Any] = value if isinstance(value, (list, tuple)) else [value]
-        for item in values:
-            if item is not None:
-                pairs.append((str(key), str(item)))
-    return pairs
+        return ""
+    pairs: List[Tuple[Any, Any]] = []
+    for key, value in requests.utils.to_key_val_list(params):
+        single = isinstance(value, (str, bytes)) or not hasattr(value, "__iter__")
+        values: Iterable[Any] = [value] if single else value
+        pairs.extend((key, item) for item in values if item is not None)
+    return urlencode(pairs, doseq=True)
+
+
+def _with_query(url: str, params: Any) -> "yarl.URL":
+    """``url`` with ``params`` added to its query.
+
+    The query is already encoded, so it is marked as such: given text,
+    aiohttp would decode and re-encode it, and raw bytes would be lost.
+    """
+    base = yarl.URL(url).with_fragment(None)
+    query = _encode_query(params)
+    if not query:
+        return base
+    joiner = "&" if base.raw_query_string else "?"
+    return yarl.URL(f"{base}{joiner}{query}", encoded=True)
 
 
 def _retry_after_seconds(headers: Any) -> Optional[float]:
@@ -364,7 +383,7 @@ class AsyncAlmaAPIClient:
             return min(hinted, DEFAULT_RETRY_AFTER_MAX)
         return min(self.backoff_factor * (2 ** attempt), BACKOFF_MAX)
 
-    async def _send(self, method: str, url: str, kwargs: Dict[str, Any]) -> _BufferedResponse:
+    async def _send(self, method: str, url: "yarl.URL", kwargs: Dict[str, Any]) -> _BufferedResponse:
         """Send once and read the whole body."""
         if self._pacer is not None:
             await self._pacer.wait()
@@ -405,7 +424,6 @@ class AsyncAlmaAPIClient:
         effective_timeout = timeout if timeout is not None else self.timeout
         kwargs: Dict[str, Any] = {
             "headers": headers,
-            "params": _normalise_params(params),
             "timeout": aiohttp.ClientTimeout(total=effective_timeout),
             # A followed redirect would send the request again, unpaced and,
             # for a write, without the caller's consent. Alma's API does not
@@ -421,11 +439,12 @@ class AsyncAlmaAPIClient:
         writes_ok = self.retry_writes if retry_writes is None else retry_writes
         retryable = method == "GET" or writes_ok
         forcelist = self._status_forcelist(url)
+        target = _with_query(url, params)
         attempt = 0
         start_time = time.time()
         while True:
             try:
-                response = await self._send(method, url, kwargs)
+                response = await self._send(method, target, kwargs)
             except aiohttp.ClientConnectorError as e:
                 # The connection was never opened, so nothing reached Alma.
                 if retryable and attempt < self.max_retries:
@@ -905,6 +924,10 @@ def bulk_call(
                 max_concurrency=max_concurrency, on_error=on_error,
             )
         finally:
-            await client._release_session()
+            # Release only a pool this run's own loop opened: a run refused
+            # because the client is busy must leave the other run's open (#369).
+            if (client._session is not None
+                    and getattr(client._session, "_loop", None) is asyncio.get_running_loop()):
+                await client._release_session()
 
     return asyncio.run(run())

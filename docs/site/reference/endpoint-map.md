@@ -6,7 +6,7 @@ description: "Which Ex Libris Alma REST API endpoints AlmaAPITK wraps, and the P
 
 Every operation in Ex Libris' published Alma REST API description, with the AlmaAPITK method that calls it. 110 of 304 operations are wrapped. For the rest, `client.raw_request` sends any request with the same authentication, retries and errors (see [Raw requests](../guides/raw-requests.md)).
 
-This page is generated from the library's code and the API description committed in the repository, so it matches the release it ships with. Machine-readable copy: [endpoint-map.json](endpoint-map.json).
+This page is generated from the library's code and the API description committed in the repository. It follows the current `main` branch, so it can be ahead of the latest PyPI release: a method listed here may not be in the version you installed yet. Machine-readable copy: [endpoint-map.json](endpoint-map.json).
 
 ## Acquisitions
 

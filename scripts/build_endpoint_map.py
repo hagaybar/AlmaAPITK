@@ -119,7 +119,9 @@ def _markdown(entries: list[dict], extra: list) -> str:
         "and errors (see [Raw requests](../guides/raw-requests.md)).",
         "",
         "This page is generated from the library's code and the API description "
-        "committed in the repository, so it matches the release it ships with. "
+        "committed in the repository. It follows the current `main` branch, so it can be "
+        "ahead of the latest PyPI release: a method listed here may not be in the version "
+        "you installed yet. "
         "Machine-readable copy: [endpoint-map.json](endpoint-map.json).",
         "",
     ]

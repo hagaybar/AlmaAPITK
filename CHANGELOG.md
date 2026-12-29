@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
   `ResourceSharing.get_partner`, `update_partner` and `delete_partner` (#342).
 - The endpoint map and Alma Lab list both writes of `Acquisitions.receive_and_keep_in_department`:
   the receive and the scan-in, which it makes through a second domain object (#373).
+- The endpoint map says it follows `main` and can be ahead of the PyPI release (#374).
 
 ## [0.9.0] — 2026-12-21
 

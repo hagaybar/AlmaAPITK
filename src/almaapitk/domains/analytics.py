@@ -188,7 +188,8 @@ class Analytics:
         repeat. A report may really hold repeated rows, so a few identical
         pages in a row are kept as data; when ``max_repeated_pages``
         identical pages arrive in a row the fetch gives up, because Alma is
-        sending the same page over and over (issue #314).
+        sending the same page over and over (issue #314). Each repeat that is
+        kept logs a WARNING, since its rows may be duplicates (issue #355).
 
         Args:
             report_path: Path to the Analytics report
@@ -309,6 +310,13 @@ class Analytics:
             if identical_run >= max_repeated_pages:
                 raise self._repeated_page_error(
                     report_path, identical_run, max_repeated_pages, pages, len(all_rows)
+                )
+            if identical_run > 1:
+                # Kept as data, but said aloud: they may be a page Alma sent
+                # twice, and then the report holds duplicate rows (#355).
+                self.logger.warning(
+                    f"Analytics report {report_path!r}: page {pages} is identical to the "
+                    f"page before it; its {len(rows)} rows are kept and may be duplicates"
                 )
             all_rows.extend(rows)
 

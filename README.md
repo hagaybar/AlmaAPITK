@@ -21,7 +21,7 @@ AlmaAPITK is a Python client library (SDK) for the Ex Libris Alma REST APIs: bib
 | Create a lending request from a partner | `ResourceSharing.create_lending_request` | [Resource sharing](https://hagaybar.github.io/AlmaAPITK/reference/resource-sharing/) |
 | Build an itemized set and add members | `Admin.create_set`, `Admin.add_members_to_set` | [Sets](https://hagaybar.github.io/AlmaAPITK/reference/admin/) |
 | Check whether an order line is invoiced | `Acquisitions.check_pol_invoiced` | [Acquisitions](https://hagaybar.github.io/AlmaAPITK/reference/acquisitions/) |
-| Create an invoice with its lines | `Acquisitions.create_invoice_with_lines` | [Acquisitions](https://hagaybar.github.io/AlmaAPITK/reference/acquisitions/) |
+| Create an invoice with its lines; **it is also approved** unless you pass `auto_process=False` | `Acquisitions.create_invoice_with_lines` | [Acquisitions](https://hagaybar.github.io/AlmaAPITK/reference/acquisitions/) |
 | Read libraries, locations and code tables | `Configuration.list_libraries`, `Configuration.list_locations`, `Configuration.get_code_table` | [Configuration](https://hagaybar.github.io/AlmaAPITK/reference/configuration/) |
 | Walk any paged list | `AlmaAPIClient.iter_paged` | [Client](https://hagaybar.github.io/AlmaAPITK/reference/client/) |
 | Run one call over thousands of records, paced | `bulk_call` (`pip install "almaapitk[async]"`) | [Async client](https://hagaybar.github.io/AlmaAPITK/guides/async-client/) |

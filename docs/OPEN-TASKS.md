@@ -1,6 +1,6 @@
 # Open tasks
 
-Last updated: 2026-12-20 (audit line only)
+Last updated: 2026-12-29 (only the lines on faults #349 to #368)
 
 ## PRs
 - (none open in AlmaAPITK)
@@ -16,7 +16,30 @@ Last updated: 2026-12-20 (audit line only)
 - #248 (docs follow-up: examples, py.typed, contributor notes, Lab guide) — can do alone
 - #230 (Alma Lab) — phase 2 design: owner decides hypothesis-first vs. annotate-after
 - #313 to #320 and #323 (traps found by the loop and retry audit, #232) — start with #313 (partial report passes as complete); list in `docs/reviews/2026-12-20-loop-retry-growth-audit.md`
+- #349 (the duplicate-invoice check can say "not invoiced" after reading only part of an invoice) — first of these nine: an order line could be invoiced twice
+- #364, #367, #368 (async client: writes lost, or sent again with an empty body) — next
+- #360, #361, #362 (async client: silent resend with aiohttp 3.10, timeouts, raw connection errors) — after them
+- #353, #354 (Analytics: a finished report, or one whose rows really repeat, stops with an error) — after them
 - Backlog: api-coverage and enhancement issues — see labels; no action now
+
+## Small known faults
+Real but small or unlikely. Each has a closed issue with the details. **Before changing one of these files, read
+its lines here;** fix what fits the change and delete the line. Reopen the issue if it happens in real use.
+
+`src/almaapitk/client/AlmaAPIClient.py`
+- #351 (walking a paged list fails when two neighbouring pages hold equal records)
+- #352 (a list raises when the endpoint ignores the offset and over-reports its total)
+
+`src/almaapitk/domains/analytics.py`
+- #356, #357 (a stuck report that alternates between pages, or with an empty page, runs for ever)
+
+`src/almaapitk/domains/resource_sharing.py`
+- #358 (a partner with a profile type the toolkit doesn't list can't be created or updated)
+- #359 (editing a RAPID or BLDSS partner may fail on the password field; not checked in the SANDBOX)
+
+`src/almaapitk/aio.py`
+- #363 (a read that times out is not retried)
+- #365 (one client reused across several `asyncio.run()` batches fails)
 
 ## Other
 - TAU-Alma-letters (7th consumer) has almaapitk 0.7.0 on `dev` only — reaches main/prod with its own release

@@ -914,6 +914,10 @@ def bulk_call(
                 max_concurrency=max_concurrency, on_error=on_error,
             )
         finally:
-            await client._release_session()
+            # Release only a pool this run's own loop opened: a run refused
+            # because the client is busy must leave the other run's open (#369).
+            if (client._session is not None
+                    and getattr(client._session, "_loop", None) is asyncio.get_running_loop()):
+                await client._release_session()
 
     return asyncio.run(run())

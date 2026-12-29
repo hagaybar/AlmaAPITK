@@ -43,8 +43,11 @@ of these differ sharply from the results below, which is the main lesson: a sing
 - Generic "Alma Python client" queries already find the PyPI page. Task queries (holdings, barcode,
   sets, borrowing requests, Analytics paging) find no AlmaAPITK page, even where the library does
   exactly that task. This supports task-shaped recipe pages (#339, W1).
-- The PyPI page (the README) does not mention retries, rate limits or Analytics paging, so a search
-  snippet cannot show them. This supports the README task table (#339, W2).
+- The README already mentions these topics (at v0.9.0: "Analytics reports with pagination
+  (ResumptionToken)", "A GET is retried on 429 and server errors"), but the search snippet for the
+  rate-limit query did not show them. So missing words do not explain the poor results for those
+  queries. The README task table (#339, W2) is a test of whether naming the tasks near the top
+  helps, not of adding words that were absent.
 - The exact name was not matched by this engine, so even someone told the name may not find it by
   search; PyPI and GitHub metadata (#339, W3) matter for name lookups too.
 

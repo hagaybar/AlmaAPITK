@@ -73,8 +73,8 @@ Work can start from the owner's agent board, one agent per card and one issue pe
 ## Auto-build (the owner's agent board)
 
 An issue can start on the board without the owner picking it, and its PR merges once CI is green (see "How work is done").
-A merge to `main` releases nothing (a release needs a `v*` tag, and consumers move only when the
-owner bumps them).
+A merge to `main` releases nothing; it does republish the documentation site when the docs or `src/` changed, which is
+fine without asking. A release needs a `v*` tag, and consumers move only when the owner bumps them.
 - Add `auto-build: safe` only when all hold: risk low; one lane named, not `*`; no decision or task
   for the owner; no Alma call, not even Sandbox (so no coverage issue that asks for a SANDBOX
   integration test); no release, tag or version bump; no change to an existing public name,

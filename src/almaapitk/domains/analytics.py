@@ -188,8 +188,11 @@ class Analytics:
         repeat. A report may really hold repeated rows, so a few identical
         pages in a row are kept as data; when ``max_repeated_pages``
         identical pages arrive in a row the fetch gives up, because Alma is
-        sending the same page over and over (issue #314). Each repeat that is
-        kept logs a WARNING, since its rows may be duplicates (issue #355).
+        sending the same page over and over (issue #314). A page that says
+        the report is finished (``IsFinished=true``) is always kept and ends
+        the fetch, even when it repeats and reaches that limit (issue #353).
+        Each repeat that is kept logs a WARNING, since its rows may be
+        duplicates (issue #355).
 
         Args:
             report_path: Path to the Analytics report
@@ -206,7 +209,8 @@ class Analytics:
                 which the fetch gives up (default 20).
             max_repeated_pages: Identical non-empty pages in a row after
                 which the fetch gives up (default 5: four identical pages in
-                a row are accepted as data, the fifth raises). At least 2.
+                a row are accepted as data, the fifth raises). Never applies
+                to a page that says the report is finished. At least 2.
             max_stall_seconds: Seconds without new rows after which the
                 fetch gives up (default 600).
             empty_page_delay: First wait, in seconds, after an empty page.
@@ -220,7 +224,8 @@ class Analytics:
         Raises:
             AlmaValidationError: If an argument is invalid
             AlmaAnalyticsStalledError: If the report stops making progress,
-                keeps sending the same page, or ``max_pages`` is exceeded
+                keeps sending the same page before its last one, or
+                ``max_pages`` is exceeded
             AlmaOperationCancelled: If ``should_stop`` returned True
             AlmaAPIError: If the API request fails, or the report breaks off
                 before its end (a later page without report content, or an
@@ -307,7 +312,10 @@ class Analytics:
             pages += 1
             identical_run = self._identical_run(rows, previous_rows, identical_run)
             previous_rows = rows
-            if identical_run >= max_repeated_pages:
+            if identical_run >= max_repeated_pages and not is_finished:
+                # A finished report's last page may match the pages before it
+                # (rows of a low-cardinality value): Alma said it is done, so
+                # keep the page rather than call the report stalled (#353).
                 raise self._repeated_page_error(
                     report_path, identical_run, max_repeated_pages, pages, len(all_rows)
                 )

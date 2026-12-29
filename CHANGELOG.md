@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Fixed
 
+- `Analytics.fetch_report_rows` keeps the last page of a finished report even when its rows
+  match the pages before it, so a report of a low-cardinality value no longer stops with
+  `AlmaAnalyticsStalledError`; an identical page that says the report is not finished still
+  stops the fetch (#353).
 - `AsyncAlmaAPIClient` encodes query parameters as the sync client does for a list of
   `(key, value)` pairs, a set or other iterable, and `bytes`. A list of pairs used to raise
   `AttributeError`; a set or `bytes` value was sent as its Python text form.

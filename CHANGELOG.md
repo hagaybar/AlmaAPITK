@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
   longer embed source code (several times smaller) and link to it instead; every page has its own
   description (#344).
 
+### Changed
+
+- `Analytics.fetch_report_rows` logs a WARNING for each page identical to the page before it, since
+  its rows may be duplicates. The rows returned are unchanged (#355).
+
 ### Fixed
 
 - `AsyncAlmaAPIClient` encodes query parameters as the sync client does for a list of

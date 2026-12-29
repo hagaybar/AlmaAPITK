@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
 - `AsyncAlmaAPIClient` encodes query parameters as the sync client does for a list of
   `(key, value)` pairs, a set or other iterable, and `bytes`. A list of pairs used to raise
-  `AttributeError`; a set or `bytes` value was sent as its Python text form (#366).
+  `AttributeError`; a set or `bytes` value was sent as its Python text form.
+  `bytes` that are not UTF-8 are sent unchanged, percent-encoded (#366).
 - A `bulk_call` refused because the client is already running one no longer closes the running
   call's connections (#369).
 - Alma Lab now shows the Alma address for methods that build it with a one-line helper, such as
